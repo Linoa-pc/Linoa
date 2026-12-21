@@ -39,4 +39,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t linoa-server:ci .
+      - name: Build image
+        run: docker build -t linoa-server:ci .
+      - name: Validate Compose configuration
+        run: LINOA_SERVER_NAME=chat.example.org docker compose config >/dev/null
+      - name: Smoke test container
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f linoa-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name linoa-ci -p 127.0.0.1:18080:8080             -e LINOA_LISTEN=0.0.0.0:8080             -e LINOA_SERVER_NAME=localhost:18080             -e LINOA_DATA_DIR=/data             -e LINOA_CLIENT_DIR=/app/client             -e LINOA_REGISTRATION_MODE=open             linoa-server:ci
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz | grep -q '"status":"ok"'; then ok=1; break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18080/ | grep -q 'id="root"' || ok=0
+          docker logs linoa-ci
+          test "$ok" = "1"
