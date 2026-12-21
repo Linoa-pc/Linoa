@@ -869,7 +869,74 @@ function MessageRow({
   const { t: tr } = useI18n();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(msg.content);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const mine = msg.actor === meHandle;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutside = (ev: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) setMenuOpen(false);
+    };
+    const closeOnEscape = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  function renderActions(inMenu: boolean) {
+    const close = () => {
+      if (inMenu) setMenuOpen(false);
+    };
+    return (
+      <>
+        <button type="button" onClick={() => { close(); onReply(msg); }}>
+          {tr('Reply')}
+        </button>
+        <button type="button" onClick={() => { close(); onThread(msg); }}>
+          {threadCount > 0 ? `${tr('Thread')} (${threadCount})` : tr('Thread')}
+        </button>
+        <button type="button" onClick={() => { close(); onBookmark(msg.id, !bookmarked); }}>
+          {bookmarked ? tr('Saved') : tr('Save')}
+        </button>
+        <button type="button" onClick={() => { close(); onForward(msg); }}>
+          {tr('Forward')}
+        </button>
+        {msg.actor !== meHandle && (
+          <button type="button" onClick={() => { close(); onReport(msg); }}>
+            {tr('Report')}
+          </button>
+        )}
+        {canManageMessages && (
+          <button type="button" onClick={() => { close(); onPin(msg.id, !msg.pinned); }}>
+            {msg.pinned ? tr('Unpin') : tr('Pin')}
+          </button>
+        )}
+        {mine && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                setText(msg.content);
+                setEditing(true);
+              }}
+            >
+              {tr('Edit')}
+            </button>
+            <button type="button" onClick={() => { close(); onDelete(msg.id); }}>
+              {tr('Delete')}
+            </button>
+          </>
+        )}
+      </>
+    );
+  }
 
   async function saveEdit() {
     if (!text.trim()) return;
@@ -957,46 +1024,26 @@ function MessageRow({
             </span>
           )}
           {!msg.redacted && !editing && (
-            <span className="msg-actions">
-              <button type="button" onClick={() => onReply(msg)}>
-                {tr('Reply')}
-              </button>
-              <button type="button" onClick={() => onThread(msg)}>
-                {threadCount > 0 ? `${tr('Thread')} (${threadCount})` : tr('Thread')}
-              </button>
-              <button type="button" onClick={() => onBookmark(msg.id, !bookmarked)}>
-                {bookmarked ? tr('Saved') : tr('Save')}
-              </button>
-              <button type="button" onClick={() => onForward(msg)}>
-                {tr('Forward')}
-              </button>
-              {msg.actor !== meHandle && (
-                <button type="button" onClick={() => onReport(msg)}>
-                  {tr('Report')}
+            <>
+              <span className="msg-actions">{renderActions(false)}</span>
+              <span className="msg-menu-wrap" ref={menuRef as React.RefObject<HTMLSpanElement>}>
+                <button
+                  type="button"
+                  className="msg-more-btn"
+                  title={tr('Message actions')}
+                  aria-label={tr('Message actions')}
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((open) => !open)}
+                >
+                  ⋯
                 </button>
-              )}
-              {canManageMessages && (
-                <button type="button" onClick={() => onPin(msg.id, !msg.pinned)}>
-                  {msg.pinned ? tr('Unpin') : tr('Pin')}
-                </button>
-              )}
-              {mine && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setText(msg.content);
-                      setEditing(true);
-                    }}
-                  >
-                    {tr('Edit')}
-                  </button>
-                  <button type="button" onClick={() => onDelete(msg.id)}>
-                    {tr('Delete')}
-                  </button>
-                </>
-              )}
-            </span>
+                {menuOpen && (
+                  <div className="msg-menu" role="menu">
+                    {renderActions(true)}
+                  </div>
+                )}
+              </span>
+            </>
           )}
         </div>
         {editing ? (

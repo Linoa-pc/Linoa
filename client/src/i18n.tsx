@@ -1077,6 +1077,9 @@ const ja: Record<string, string> = {
   'Observed event B': '観測されたイベントB',
   'Reported by {server}': '報告元: {server}',
 
+  // Message action menu
+  'Message actions': 'メッセージ操作',
+
   // Language
   Language: '言語',
   English: 'English',
