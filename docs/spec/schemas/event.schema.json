@@ -1,0 +1,933 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:linoa:schema:event:0.2",
+  "title": "Linoa Protocol v0.2 Event",
+  "description": "Canonical event envelope stored in a Linoa community log. Signatures commit to payload_sha256 and the event core; payload may be the redaction marker {\"redacted\": true}.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "community_id",
+    "seq",
+    "type",
+    "actor",
+    "origin_server",
+    "origin_epoch",
+    "origin_seq",
+    "created_at",
+    "payload",
+    "payload_sha256",
+    "origin_signature",
+    "signatures"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "community_id": {
+      "type": "string",
+      "pattern": "^com_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "actor": {
+      "$ref": "#/$defs/handle"
+    },
+    "origin_server": {
+      "$ref": "#/$defs/server"
+    },
+    "origin_epoch": {
+      "type": "string",
+      "pattern": "^ep_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "origin_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "channel_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "payload_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "origin_signature": {
+      "$ref": "#/$defs/signature_base"
+    },
+    "actor_signature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/actor_signature"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "causality": {
+      "type": "object",
+      "description": "Reserved for future replicated authority. Not emitted in v0.2."
+    },
+    "signatures": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/authority_signature"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.created"
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "redacted"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "reply_to": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/attachment"
+                }
+              },
+              "mentions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/handle"
+                }
+              },
+              "mention_roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^rol_[0-9A-HJKMNP-TV-Z]{26}$"
+                }
+              },
+              "mention_everyone": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.edited"
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "redacted"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "target_event_id",
+              "content"
+            ],
+            "properties": {
+              "target_event_id": {
+                "type": "string",
+                "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.deleted"
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "redacted"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "target_event_id"
+            ],
+            "properties": {
+              "target_event_id": {
+                "type": "string",
+                "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "reaction.added",
+              "reaction.removed"
+            ]
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "redacted"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "target_event_id",
+              "emoji"
+            ],
+            "properties": {
+              "target_event_id": {
+                "type": "string",
+                "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "emoji": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "community.created"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "seq": {
+            "const": 1
+          },
+          "payload": {
+            "type": "object",
+            "required": [
+              "name",
+              "visibility",
+              "join_policy"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "visibility": {
+                "enum": [
+                  "public",
+                  "unlisted"
+                ]
+              },
+              "join_policy": {
+                "enum": [
+                  "open",
+                  "invite",
+                  "approval"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "community.authority_changed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "new_authority",
+              "last_seq_before",
+              "last_event_id_before",
+              "accept_signature"
+            ],
+            "properties": {
+              "new_authority": {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "host",
+                  "replicas"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "$ref": "#/$defs/server"
+                  },
+                  "replicas": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/server"
+                    }
+                  }
+                }
+              },
+              "last_seq_before": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "last_event_id_before": {
+                "type": "string",
+                "pattern": "^evt_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "accept_signature": {
+                "$ref": "#/$defs/signature_base"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "channel.created"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "channel"
+            ],
+            "properties": {
+              "channel": {
+                "$ref": "#/$defs/channel"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "role.created"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "$ref": "#/$defs/role"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "member.joined"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "user",
+              "profile",
+              "via"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/handle"
+              },
+              "profile": {
+                "$ref": "#/$defs/profile"
+              },
+              "via": {
+                "enum": [
+                  "open",
+                  "invite",
+                  "approval"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "member.left",
+              "member.kicked",
+              "member.banned",
+              "member.unbanned"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "user"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/handle"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "member.roles_updated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "user",
+              "roles"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/handle"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^rol_[0-9A-HJKMNP-TV-Z]{26}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "member.timed_out"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "user",
+              "until"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/handle"
+              },
+              "until": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "member.profile_updated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "user",
+              "profile"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/handle"
+              },
+              "profile": {
+                "$ref": "#/$defs/profile"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "server": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$"
+    },
+    "handle": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,31}@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$"
+    },
+    "signature_base": {
+      "type": "object",
+      "required": [
+        "signer",
+        "key_id",
+        "alg",
+        "value"
+      ],
+      "properties": {
+        "signer": {
+          "$ref": "#/$defs/server"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^key_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "alg": {
+          "const": "ed25519"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "authority_signature": {
+      "type": "object",
+      "required": [
+        "role",
+        "signer",
+        "key_id",
+        "alg",
+        "value"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "authority",
+            "replica"
+          ]
+        },
+        "signer": {
+          "$ref": "#/$defs/server"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^key_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "alg": {
+          "const": "ed25519"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "media_ref": {
+      "type": "object",
+      "required": [
+        "attachment_id",
+        "content_type",
+        "size_bytes",
+        "sha256"
+      ],
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "content_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": true
+    },
+    "attachment": {
+      "type": "object",
+      "required": [
+        "attachment_id",
+        "filename",
+        "content_type",
+        "size_bytes",
+        "sha256"
+      ],
+      "properties": {
+        "attachment_id": {
+          "type": "string",
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "content_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": true
+    },
+    "profile": {
+      "type": "object",
+      "required": [
+        "display_name"
+      ],
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/media_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "channel": {
+      "type": "object",
+      "required": [
+        "channel_id",
+        "name",
+        "visibility"
+      ],
+      "properties": {
+        "channel_id": {
+          "type": "string",
+          "pattern": "^chn_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "topic": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "restricted"
+          ]
+        },
+        "allowed_roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^rol_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role_id"
+            ],
+            "properties": {
+              "role_id": {
+                "type": "string",
+                "pattern": "^rol_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "allow": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "send_messages",
+                    "attach_files",
+                    "add_reactions",
+                    "manage_messages"
+                  ]
+                }
+              },
+              "deny": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "send_messages",
+                    "attach_files",
+                    "add_reactions",
+                    "manage_messages"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "role": {
+      "type": "object",
+      "required": [
+        "role_id",
+        "name",
+        "permissions"
+      ],
+      "properties": {
+        "role_id": {
+          "type": "string",
+          "pattern": "^rol_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mentionable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "actor_signature": {
+      "type": "object",
+      "required": [
+        "key_id",
+        "alg",
+        "value"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "pattern": "^ikey_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "alg": {
+          "const": "ed25519"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

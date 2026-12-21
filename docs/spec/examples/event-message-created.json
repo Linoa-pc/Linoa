@@ -1,0 +1,36 @@
+{
+  "event_id": "evt_01JCKZ8Q4M2X9R7T3V5W6Y8B6H",
+  "community_id": "com_01JCKZ8Q4M2X9R7T3V5W6Y8B3E",
+  "seq": 42,
+  "type": "message.created",
+  "actor": "bob@server-b.example",
+  "origin_server": "server-b.example",
+  "origin_epoch": "ep_01JCKZ8Q4M2X9R7T3V5W6Y8BEV",
+  "origin_seq": 57,
+  "channel_id": "chn_01JCKZ8Q4M2X9R7T3V5W6Y8B4F",
+  "created_at": "2026-12-17T12:00:00.000Z",
+  "payload": {
+    "content": "Hello from Server B!",
+    "reply_to": null,
+    "attachments": [],
+    "mentions": [],
+    "mention_roles": [],
+    "mention_everyone": false
+  },
+  "payload_sha256": "efc64cfb2c808b0497714116b1e7bd676f3d6b8739cf41c4364d41451e6c2648",
+  "origin_signature": {
+    "signer": "server-b.example",
+    "key_id": "key_01JCKZ8Q4M2X9R7T3V5W6Y8BDT",
+    "alg": "ed25519",
+    "value": "Fh1MVZY_BEVr3Udz7t7NBJ4d0RZpUw-_s1u9p-PkFUV887qHr2HHqUJ0ht8LxZieCcIZTAEp2D9uNXuQ3r8o4g"
+  },
+  "signatures": [
+    {
+      "role": "authority",
+      "signer": "server-a.example",
+      "key_id": "key_01JCKZ8Q4M2X9R7T3V5W6Y8BDR",
+      "alg": "ed25519",
+      "value": "_9_OX0ekIoDFd5gumm7anayRQ1xsY8cGrf4j2Y8KP0auAZc-_5uRSxyWdl5ZX2ulPDWoZo6534OxSqboISsHOw"
+    }
+  ]
+}

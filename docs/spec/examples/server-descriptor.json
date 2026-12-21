@@ -1,0 +1,66 @@
+{
+  "server": "server-a.example",
+  "display_name": "Server A",
+  "description": "Community host for the Gaming community",
+  "software": {
+    "name": "linoa-server",
+    "version": "0.2.0",
+    "repository": "https://github.com/studio-nosa/linoa"
+  },
+  "protocol": {
+    "name": "linoa",
+    "versions": [
+      "0.2"
+    ],
+    "features": [
+      "federation.host",
+      "federation.participant",
+      "e2ee.mls",
+      "attachments",
+      "push.wakeup",
+      "discovery.directory"
+    ]
+  },
+  "endpoints": {
+    "api": "https://server-a.example/api/v1",
+    "federation": "https://server-a.example/federation/v1",
+    "gateway": "wss://server-a.example/gateway/v1"
+  },
+  "registration": {
+    "mode": "invite",
+    "email_verification_required": false,
+    "captcha_required": false
+  },
+  "e2ee": {
+    "protocol": "mls",
+    "cipher_suites": [
+      "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519"
+    ]
+  },
+  "keys": [
+    {
+      "key_id": "key_01JCKZ8Q4M2X9R7T3V5W6Y8BDR",
+      "alg": "ed25519",
+      "public_key": "C-UBJ-d0hlBOoq9KPgm0N777uvBaWCL_u9olSMcAjs8",
+      "status": "active",
+      "created_at": "2026-12-17T00:00:00.000Z",
+      "valid_from": "2026-12-17T00:00:00.000Z",
+      "valid_until": null,
+      "revoked_at": null,
+      "rotation_proof": null
+    }
+  ],
+  "limits": {
+    "max_event_bytes": 65536,
+    "max_message_chars": 8000,
+    "max_attachments_per_message": 10,
+    "max_attachment_bytes": 26214400,
+    "events_page_max": 500,
+    "gateway_replay_max": 1000
+  },
+  "signature": {
+    "key_id": "key_01JCKZ8Q4M2X9R7T3V5W6Y8BDR",
+    "alg": "ed25519",
+    "value": "KWivr2ENX57bjlPgCTGDv-OwziQ4TkT2zf1rITG2O5jybnWtSrsJ_jMMKPggMpQlc-77J8toPKkfgWsONWvajw"
+  }
+}

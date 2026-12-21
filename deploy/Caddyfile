@@ -1,0 +1,4 @@
+{$LINOA_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy linoa:8080
+}

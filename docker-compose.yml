@@ -1,0 +1,57 @@
+services:
+  linoa:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: linoa-server:local
+    restart: unless-stopped
+    environment:
+      LINOA_LISTEN: 0.0.0.0:8080
+      LINOA_SERVER_NAME: ${LINOA_SERVER_NAME:?Set LINOA_SERVER_NAME in .env (e.g. chat.example.org)}
+      LINOA_DATA_DIR: /data
+      LINOA_CLIENT_DIR: /app/client
+      LINOA_DISPLAY_NAME: ${LINOA_DISPLAY_NAME:-Linoa Server}
+      LINOA_REGISTRATION_MODE: ${LINOA_REGISTRATION_MODE:-invite}
+      LINOA_CORS_ORIGIN: ${LINOA_CORS_ORIGIN:-*}
+      LINOA_TURN_URLS: ${LINOA_TURN_URLS:-}
+      LINOA_TURN_SECRET: ${LINOA_TURN_SECRET:-}
+      LINOA_TURN_TTL: ${LINOA_TURN_TTL:-3600}
+      LINOA_SMTP_ADDR: ${LINOA_SMTP_ADDR:-}
+      LINOA_SMTP_FROM: ${LINOA_SMTP_FROM:-}
+      LINOA_SMTP_USERNAME: ${LINOA_SMTP_USERNAME:-}
+      LINOA_SMTP_PASSWORD: ${LINOA_SMTP_PASSWORD:-}
+      LINOA_SMTP_TLS: ${LINOA_SMTP_TLS:-}
+      LINOA_PUSH_RELAY_URL: ${LINOA_PUSH_RELAY_URL:-}
+      LINOA_PUSH_RELAY_SECRET: ${LINOA_PUSH_RELAY_SECRET:-}
+    volumes:
+      - linoa-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      linoa:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      LINOA_DOMAIN: ${LINOA_SERVER_NAME:?Set LINOA_SERVER_NAME in .env (e.g. chat.example.org)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  linoa-data:
+  caddy-data:
+  caddy-config:

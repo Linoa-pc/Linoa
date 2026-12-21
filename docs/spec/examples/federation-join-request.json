@@ -1,0 +1,13 @@
+{
+  "request_id": "req_01JCKZ8Q4M2X9R7T3V5W6Y8BBP",
+  "user": {
+    "user_id": "usr_01JCKZ8Q4M2X9R7T3V5W6Y8B2D",
+    "handle": "bob@server-b.example",
+    "profile": {
+      "display_name": "Bob",
+      "avatar": null
+    }
+  },
+  "invite_code": null,
+  "message": null
+}

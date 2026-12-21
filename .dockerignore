@@ -1,0 +1,15 @@
+.git
+.gitignore
+.github
+.dockerignore
+client/node_modules
+client/dist
+server/bin
+data
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+*.log
