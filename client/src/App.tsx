@@ -3292,6 +3292,42 @@ function MainApp({
   useEffect(() => {
     aliveRef.current = true;
     let ws: WebSocket | null = null;
+    let heartbeatTimer: number | undefined;
+
+    const stopHeartbeat = () => {
+      if (heartbeatTimer !== undefined) {
+        window.clearInterval(heartbeatTimer);
+        heartbeatTimer = undefined;
+      }
+    };
+    const startHeartbeat = (intervalMs: number) => {
+      stopHeartbeat();
+      const ms = Math.max(10000, Math.min(25000, intervalMs > 0 ? Math.floor(intervalMs * 0.8) : 20000));
+      heartbeatTimer = window.setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ op: 'heartbeat', d: {} }));
+        }
+      }, ms);
+    };
+    const rejoinVoiceAfterReconnect = () => {
+      const ch = voiceChannelRef.current;
+      if (!ch) return;
+      // Rebuild peer connections and re-register with the voice room. Media is
+      // peer-to-peer, but signaling and participant lists flow through the gateway.
+      for (const h of Array.from(peerConnsRef.current.keys())) closePeer(h);
+      pendingCandidatesRef.current.clear();
+      remoteStreamsRef.current.clear();
+      setVoicePeers((prev) => {
+        const next: Record<string, VoicePeerState> = {};
+        for (const [h, p] of Object.entries(prev)) next[h] = { ...p, stream: null };
+        return next;
+      });
+      voiceJoinedRef.current = false;
+      sendWs('voice.join', {
+        channel_id: ch,
+        video: (localStreamRef.current?.getVideoTracks().length ?? 0) > 0,
+      });
+    };
 
     const connect = () => {
       if (!aliveRef.current) return;
@@ -3312,6 +3348,7 @@ function MainApp({
         const op = frame.op;
         const d = frame.d ?? {};
         if (op === 'hello') {
+          startHeartbeat(Number(d.heartbeat_interval_ms) || 30000);
           sendWs('identify', { token: api.accessToken, device_id: session.device.device_id });
         } else if (op === 'ready') {
           setConnection('online');
@@ -3328,6 +3365,7 @@ function MainApp({
             const maxSeq = evs.reduce((m, ev) => Math.max(m, ev.seq), 0);
             sendWs('subscribe_channel', maxSeq > 0 ? { channel_id: openChannel, since_seq: maxSeq } : { channel_id: openChannel });
           }
+          rejoinVoiceAfterReconnect();
         } else if (op === 'event') {
           const item = d.event;
           if (!item || item.type === 'redacted') return;
@@ -3457,6 +3495,10 @@ function MainApp({
           if (voiceChannelRef.current !== chId) return;
           voiceJoinedRef.current = true;
           const peers = (Array.isArray(d.peers) ? d.peers : []) as { handle: string; video?: boolean }[];
+          const presentPeers = new Set(peers.map((p) => p.handle));
+          for (const h of Array.from(peerConnsRef.current.keys())) {
+            if (!presentPeers.has(h)) closePeer(h);
+          }
           setVoicePeers(() => {
             const next: Record<string, VoicePeerState> = {};
             for (const p of peers) {
@@ -3510,10 +3552,12 @@ function MainApp({
       };
 
       ws.onclose = () => {
-        cleanupVoiceLocal();
+        stopHeartbeat();
         if (!aliveRef.current) return;
         gatewayReadyRef.current = false;
         setConnection('offline');
+        // Keep the active call and peer connections alive through a transient
+        // gateway drop; rejoin the signaling room once reconnected.
         reconnectRef.current = window.setTimeout(connect, 2000);
       };
       ws.onerror = () => {
@@ -3528,6 +3572,7 @@ function MainApp({
     connect();
     return () => {
       aliveRef.current = false;
+      stopHeartbeat();
       cleanupVoiceLocal();
       if (reconnectRef.current) window.clearTimeout(reconnectRef.current);
       try {

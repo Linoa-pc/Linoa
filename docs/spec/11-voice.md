@@ -42,7 +42,7 @@ All frames use the gateway envelope `{ "op": "...", "d": { ... } }`.
 | S→C | `voice.left` | `{ "channel_id" }` | Left (also sent after gateway cleanup) |
 
 - `data` is opaque to servers (typically `{ "type": "offer" | "answer" | "candidate", ... }`) and MUST be valid JSON of at most 64 KiB.
-- Closing the gateway connection implicitly leaves all joined rooms.
+- Closing the gateway connection implicitly leaves all joined rooms, unless the same user has already rejoined a room on another active connection (the server MUST NOT let a stale connection's cleanup remove the newer membership). Clients SHOULD keep local WebRTC media alive through a transient gateway outage and rejoin on reconnect.
 - Errors use the gateway `error` frame with `code` (`not_member`, `forbidden`, `not_found`, `invalid_request`, `host_unavailable`) and `channel_id`.
 
 ## 4. Federation Relay (Home Server ↔ Host)
@@ -71,6 +71,6 @@ Participant home servers call the host with signed S2S requests:
 
 ## 6. Recovery and Limitations
 
-- The host room membership is in-memory: a host restart drops all rooms. Clients receive a gateway error/gap, leave locally, and may rejoin.
+- The host room membership is in-memory: a host restart drops all rooms. Clients receive a gateway error/gap, rebuild peer connections, and rejoin.
 - If the host is unreachable, remote joins and relays fail with `503 host_unavailable`.
 - Signaling frames are not persisted; the call is live-only.

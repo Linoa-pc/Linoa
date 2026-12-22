@@ -210,6 +210,20 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			voiceChannels = append(voiceChannels, chID)
 		}
 		c.voiceChannels = map[string]bool{}
+		// If the same user has already rejoined a voice room on a newer
+		// connection (for example after a gateway reconnect), do not let the
+		// stale connection's cleanup remove them from the room.
+		stillInVoice := map[string]bool{}
+		if c.user != nil {
+			for other := range g.conns {
+				if other.closed || other.user == nil || other.user.UserID != c.user.UserID {
+					continue
+				}
+				for chID := range other.voiceChannels {
+					stillInVoice[chID] = true
+				}
+			}
+		}
 		if !c.closed {
 			c.closed = true
 			close(c.send)
@@ -217,12 +231,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.mu.Unlock()
 		<-writerDone
 		c.ws.CloseNow()
-		if len(voiceChannels) > 0 {
-			for _, chID := range voiceChannels {
-				lctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				_ = g.svc.VoiceLeave(lctx, c.user, chID)
-				cancel()
+		for _, chID := range voiceChannels {
+			if stillInVoice[chID] {
+				continue
 			}
+			lctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = g.svc.VoiceLeave(lctx, c.user, chID)
+			cancel()
 		}
 	}()
 
