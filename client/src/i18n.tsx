@@ -1152,6 +1152,12 @@ const ja: Record<string, string> = {
   'Connect to the real-time gateway for live events.': 'リアルタイムイベント用のゲートウェイに接続します。',
   'Use end-to-end encryption keys, envelopes, attachments, and backups.': 'エンドツーエンド暗号化の鍵、封筒、添付、バックアップを利用します。',
 
+  'Voice call': '通話',
+  'Full screen': '全画面',
+  'Exit full screen': '全画面を終了',
+  'Click to view full screen': 'クリックで全画面表示',
+  'Full screen video': '全画面表示',
+
   // Language
   Language: '言語',
   English: 'English',

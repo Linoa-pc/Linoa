@@ -68,6 +68,7 @@ Participant home servers call the host with signed S2S requests:
 - STUN/TURN is deployment/client configuration. Servers do not proxy media. Deployments across restrictive NATs SHOULD provide a TURN service and configure it in clients. Implementations MAY additionally expose an authenticated endpoint that returns deployment ICE servers with short-lived TURN credentials (the Linoa reference server provides `GET /api/v1/voice/ice-servers` using coturn REST-style HMAC-SHA1 credentials).
 - Media uses WebRTC's mandatory DTLS-SRTP transport encryption. Additional end-to-end media encryption (insertable streams) is reserved.
 - Screen sharing: a client can capture a display video track and either replace its camera video sender track (`RTCRtpSender.replaceTrack`) when already sending video, or add the track and send a new offer through the normal `voice.signal` flow. Servers treat these frames as opaque signaling.
+- Client UX (reference web client): an active call occupies roughly 70% of the channel area with the selected chat in the remaining ~30%; the call stage can be toggled full screen, and any participant video or shared-screen tile can be clicked to open a full-screen stream viewer.
 
 ## 6. Recovery and Limitations
 

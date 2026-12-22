@@ -20,7 +20,9 @@ export type UiIconName =
   | 'bookmark'
   | 'sticker'
   | 'forward'
-  | 'webhook';
+  | 'webhook'
+  | 'maximize'
+  | 'minimize';
 
 export function UiIcon({ name, size = 16 }: { name: UiIconName; size?: number }) {
   return (
@@ -156,6 +158,22 @@ export function UiIcon({ name, size = 16 }: { name: UiIconName; size?: number })
         <>
           <rect x="2.5" y="4" width="19" height="13" rx="2.5" />
           <path d="M8 21h8M12 17v4" />
+        </>
+      )}
+      {name === 'maximize' && (
+        <>
+          <path d="M8 3H3v5" />
+          <path d="M16 3h5v5" />
+          <path d="M21 16v5h-5" />
+          <path d="M3 16v5h5" />
+        </>
+      )}
+      {name === 'minimize' && (
+        <>
+          <path d="M3 8h5V3" />
+          <path d="M21 8h-5V3" />
+          <path d="M16 21v-5h5" />
+          <path d="M8 21v-5H3" />
         </>
       )}
     </svg>

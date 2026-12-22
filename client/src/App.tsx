@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, buildMessagePayload, readStoredSessionTokens } from './api';
 import AccountsModal from './AccountsModal';
 import AttachmentPreview from './AttachmentPreview';
@@ -289,6 +289,30 @@ function escapeRegExp(value: string): string {
 
 const CUSTOM_EMOJI_TOKEN_RE = /(:[a-z0-9_]{2,32}:)/g;
 const SOLE_SHORTCODE_RE = /^:([a-z0-9_]{2,32}):$/;
+const URL_TOKEN_RE = /(https?:\/\/[^\s<>"']+)/gi;
+
+function renderTextWithLinks(text: string, keyPrefix = 'link') {
+  if (!text || !/https?:\/\//i.test(text)) return text;
+  const parts = text.split(URL_TOKEN_RE);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => {
+    if (!/^https?:\/\//i.test(part)) return part;
+    let trailing = '';
+    const url = part.replace(/[.,!?;:)\]}'"]+$/, (match) => {
+      trailing = match;
+      return '';
+    });
+    if (!url) return part;
+    return (
+      <Fragment key={`${keyPrefix}-${i}`}>
+        <a className="msg-link" href={url} target="_blank" rel="noopener noreferrer">
+          {url}
+        </a>
+        {trailing}
+      </Fragment>
+    );
+  });
+}
 
 function renderMessageContent(
   content: string,
@@ -315,13 +339,15 @@ function renderMessageContent(
     }
   }
   const renderTextWithAssets = (text: string, keyPrefix: string) => {
-    if (!assetCtx || !text.includes(':')) return text;
+    if (!assetCtx || !text.includes(':')) return renderTextWithLinks(text, keyPrefix);
     const segments = text.split(CUSTOM_EMOJI_TOKEN_RE);
-    if (segments.length === 1) return text;
+    if (segments.length === 1) return renderTextWithLinks(text, keyPrefix);
     return segments.map((seg, i) => {
-      if (seg.length < 4 || !seg.startsWith(':') || !seg.endsWith(':')) return seg;
+      if (seg.length < 4 || !seg.startsWith(':') || !seg.endsWith(':')) {
+        return renderTextWithLinks(seg, `${keyPrefix}-${i}`);
+      }
       const asset = resolveAssetByName(assetCtx, seg.slice(1, -1));
-      if (!asset) return seg;
+      if (!asset) return renderTextWithLinks(seg, `${keyPrefix}-${i}`);
       return (
         <AssetImage
           key={`${keyPrefix}-${i}`}
@@ -1252,32 +1278,68 @@ function useSpeaking(stream: MediaStream | null, enabled: boolean): boolean {
   return speaking;
 }
 
+function streamHasVideo(stream: MediaStream | null): boolean {
+  return !!stream && stream.getVideoTracks().some((track) => track.readyState !== 'ended');
+}
+
 function VoicePeerTile({
   peer,
   deafened,
   sinkId,
   volume,
+  muted,
+  onExpand,
+  expandTitle,
 }: {
   peer: VoicePeerState;
   deafened: boolean;
   sinkId?: string;
   volume: number;
+  muted?: boolean;
+  onExpand?: () => void;
+  expandTitle?: string;
 }) {
   const speaking = useSpeaking(peer.stream, true);
+  const hasVideo = streamHasVideo(peer.stream);
+  const expand = () => {
+    if (hasVideo) onExpand?.();
+  };
   return (
-    <div className={`voice-tile ${speaking ? 'speaking' : ''}`}>
+    <div
+      className={`voice-tile ${speaking ? 'speaking' : ''} ${hasVideo ? 'has-video clickable' : ''}`}
+      onClick={hasVideo ? expand : undefined}
+      role={hasVideo ? 'button' : undefined}
+      tabIndex={hasVideo ? 0 : undefined}
+      title={hasVideo ? expandTitle : undefined}
+      onKeyDown={
+        hasVideo
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                expand();
+              }
+            }
+          : undefined
+      }
+    >
       {peer.stream ? (
-        <StreamView stream={peer.stream} muted={deafened} sinkId={sinkId} volume={volume} />
+        <StreamView stream={peer.stream} muted={deafened || muted} sinkId={sinkId} volume={volume} />
       ) : (
         <div className="voice-avatar">{initials(peer.handle.split('@')[0])}</div>
       )}
       <span className="voice-label">{peer.handle.split('@')[0]}</span>
+      {hasVideo && (
+        <span className="voice-expand" aria-hidden="true">
+          <UiIcon name="maximize" size={14} />
+        </span>
+      )}
     </div>
   );
 }
 
 function VoicePanel({
   channelName,
+  localName,
   localStream,
   screenStream,
   muted,
@@ -1306,6 +1368,7 @@ function VoicePanel({
   onLeave,
 }: {
   channelName: string;
+  localName: string;
   localStream: MediaStream | null;
   screenStream: MediaStream | null;
   muted: boolean;
@@ -1334,38 +1397,109 @@ function VoicePanel({
   onLeave: () => void;
 }) {
   const { t: tr } = useI18n();
+  const [stageFullscreen, setStageFullscreen] = useState(false);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const peerList = Object.values(peers).sort((a, b) => a.handle.localeCompare(b.handle));
   const effectiveMuted = muted || (pushToTalk && !pttActive);
   const localSpeaking = useSpeaking(localStream, !effectiveMuted);
   const sharing = !!screenStream;
+  const localDisplayStream = screenStream ?? localStream;
+  const localHasVideo = streamHasVideo(localDisplayStream);
+  const expandedPeer = expandedKey && expandedKey !== '__local__' ? peerList.find((p) => p.handle === expandedKey) : undefined;
+  const expandedStream = expandedKey === '__local__' ? localDisplayStream : expandedPeer?.stream ?? null;
+  const expandedHasVideo = streamHasVideo(expandedStream);
+  const expandedLabel = expandedKey === '__local__' ? tr('You') : expandedPeer?.handle.split('@')[0] ?? '';
+
+  useEffect(() => {
+    if (expandedKey && !expandedHasVideo) setExpandedKey(null);
+  }, [expandedKey, expandedHasVideo]);
+
+  useEffect(() => {
+    if (!stageFullscreen && !expandedKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (expandedKey) setExpandedKey(null);
+      else setStageFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stageFullscreen, expandedKey]);
+
+  const localLabel = `${tr('You')}${sharing ? ` ${tr('· sharing screen')}` : ''}${effectiveMuted ? ` ${tr('· muted')}` : ''}`;
+  const localTile = localHasVideo ? (
+    <div
+      className={`voice-tile local has-video clickable ${localSpeaking ? 'speaking' : ''}`}
+      onClick={() => setExpandedKey('__local__')}
+      role="button"
+      tabIndex={0}
+      title={tr('Click to view full screen')}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setExpandedKey('__local__');
+        }
+      }}
+    >
+      <StreamView stream={localDisplayStream} muted />
+      <span className="voice-label">{localLabel}</span>
+      <span className="voice-expand" aria-hidden="true">
+        <UiIcon name="maximize" size={14} />
+      </span>
+    </div>
+  ) : (
+    <div className={`voice-tile local ${localSpeaking ? 'speaking' : ''}`}>
+      <div className="voice-avatar">{initials(localName)}</div>
+      <span className="voice-label">{localLabel}</span>
+    </div>
+  );
+  const videoTiles = localHasVideo ? [localTile] : [];
+  const audioTiles = localHasVideo ? [] : [localTile];
+  for (const p of peerList) {
+    const tile = (
+      <VoicePeerTile
+        key={p.handle}
+        peer={p}
+        deafened={deafened}
+        sinkId={selectedSpeaker || undefined}
+        volume={peerVolumes[p.handle] ?? 1}
+        muted={expandedKey === p.handle}
+        onExpand={() => setExpandedKey(p.handle)}
+        expandTitle={tr('Click to view full screen')}
+      />
+    );
+    if (streamHasVideo(p.stream)) videoTiles.push(tile);
+    else audioTiles.push(tile);
+  }
+
   return (
-    <div className="voice-panel">
-      <div className="voice-panel-head">
-        <span className="voice-title">
-          <UiIcon name="voice" size={15} />
-          {tr('Voice — #{name}', { name: channelName })}
-        </span>
-        <button className="danger small" onClick={onLeave}>
-          {tr('Leave')}
-        </button>
-      </div>
-      <div className="voice-tiles">
-        <div className={`voice-tile local ${localSpeaking ? 'speaking' : ''}`}>
-          <StreamView stream={screenStream ?? localStream} muted />
-          <span className="voice-label">
-            {tr('You')} {effectiveMuted ? tr('· muted') : ''} {sharing ? tr('· sharing screen') : ''}
+    <>
+      <div className={`voice-panel ${stageFullscreen ? 'stage-fullscreen' : ''}`}>
+        <div className="voice-panel-head">
+          <span className="voice-title">
+            <UiIcon name="voice" size={15} />
+            {tr('Voice — #{name}', { name: channelName })}
           </span>
+          <div className="voice-head-actions">
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => setStageFullscreen((v) => !v)}
+              title={stageFullscreen ? tr('Exit full screen') : tr('Full screen')}
+            >
+              <UiIcon name={stageFullscreen ? 'minimize' : 'maximize'} size={13} />{' '}
+              <span className="voice-join-label">{stageFullscreen ? tr('Exit full screen') : tr('Full screen')}</span>
+            </button>
+            <button type="button" className="danger small" onClick={onLeave}>
+              {tr('Leave')}
+            </button>
+          </div>
         </div>
-        {peerList.map((p) => (
-          <VoicePeerTile
-            key={p.handle}
-            peer={p}
-            deafened={deafened}
-            sinkId={selectedSpeaker || undefined}
-            volume={peerVolumes[p.handle] ?? 1}
-          />
-        ))}
-      </div>
+        <div className={`voice-tiles ${videoTiles.length > 0 ? 'with-video' : 'audio-only'}`}>
+          {videoTiles.length > 0 && <div className="voice-video-grid">{videoTiles}</div>}
+          {audioTiles.length > 0 && (
+            <div className={videoTiles.length > 0 ? 'voice-audio-strip' : 'voice-audio-grid'}>{audioTiles}</div>
+          )}
+        </div>
       <details className="voice-devices">
         <summary>{tr('Audio & video devices')}</summary>
         <div className="voice-device-grid">
@@ -1466,13 +1600,43 @@ function VoicePanel({
               {pttActive ? tr('Talking…') : tr('Hold to talk')}
             </button>
           )}
-          <button className="secondary small" onClick={onToggleScreenShare}>
+          <button type="button" className="secondary small" onClick={onToggleScreenShare}>
             <UiIcon name="monitor" size={13} /> {sharing ? tr('Stop sharing') : tr('Share screen')}
           </button>
         </div>
         <span className="voice-count">{tr('{count} in call', { count: peerList.length + (localStream ? 1 : 0) })}</span>
       </div>
-    </div>
+      </div>
+      {expandedKey && expandedHasVideo && expandedStream && (
+        <div
+          className="voice-fullscreen"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tr('Full screen video')}
+          onClick={() => setExpandedKey(null)}
+        >
+          <StreamView
+            stream={expandedStream}
+            muted={expandedKey === '__local__' ? true : deafened}
+            sinkId={expandedKey === '__local__' ? undefined : selectedSpeaker || undefined}
+            volume={expandedKey === '__local__' ? 1 : peerVolumes[expandedKey] ?? 1}
+          />
+          <div className="voice-fullscreen-bar">
+            <span>{expandedLabel}</span>
+            <button
+              type="button"
+              className="secondary small"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpandedKey(null);
+              }}
+            >
+              <UiIcon name="minimize" size={14} /> {tr('Exit full screen')}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -4808,7 +4972,7 @@ function MainApp({
   }
 
   return (
-    <div className={`app ${mobileChatVisible ? 'chat-open' : 'list-open'}`}>
+    <div className={`app ${mobileChatVisible ? 'chat-open' : 'list-open'}${voiceChannelId ? ' voice-active' : ''}`}>
       <aside className="rail">
         <div className="rail-logo" title="Linoa">L.</div>
         <div className="rail-divider" />
@@ -5109,6 +5273,41 @@ function MainApp({
         )}
       </aside>
 
+      {voiceChannelId && (
+        <section className="call-stage" aria-label={tr('Voice call')}>
+          <VoicePanel
+            channelName={community?.channels.find((c) => c.channel_id === voiceChannelId)?.name ?? 'voice'}
+            localName={me.display_name || me.handle}
+            localStream={localStream}
+            screenStream={screenStream}
+            muted={voiceMuted}
+            deafened={voiceDeafened}
+            peers={voicePeers}
+            devices={voiceDevices}
+            selectedMic={selectedMic}
+            selectedCam={selectedCam}
+            selectedSpeaker={selectedSpeaker}
+            supportsSpeakerSelection={supportsSpeakerSelection}
+            pushToTalk={pushToTalk}
+            pttActive={pttActive}
+            noiseMode={noiseMode}
+            peerVolumes={peerVolumes}
+            onToggleMute={toggleVoiceMute}
+            onToggleDeafen={toggleVoiceDeafen}
+            onToggleScreenShare={toggleScreenShare}
+            onTogglePushToTalk={togglePushToTalk}
+            onPttDown={() => setPttHeld(true)}
+            onPttUp={() => setPttHeld(false)}
+            onChangeNoiseMode={changeNoiseMode}
+            onPeerVolume={setPeerVolume}
+            onChangeMic={changeMic}
+            onChangeCam={changeCam}
+            onChangeSpeaker={changeSpeaker}
+            onLeave={leaveVoice}
+          />
+        </section>
+      )}
+
       <main className="main">
         {dmView ? (
           dmConversation ? (
@@ -5176,7 +5375,7 @@ function MainApp({
                     <div className="dm-msg-meta">
                       {msg.mine ? tr('You') : msg.sender} · {formatTime(new Date(msg.ts).toISOString())}
                     </div>
-                    {msg.text && <div className="dm-bubble">{msg.text}</div>}
+                    {msg.text && <div className="dm-bubble">{renderTextWithLinks(msg.text, msg.id)}</div>}
                     {msg.attachments && msg.attachments.length > 0 && (
                       <div className="msg-attachments dm-attachments">
                         {msg.attachments.map((att) => (
@@ -5202,7 +5401,7 @@ function MainApp({
                       <div className="dm-msg-meta">
                         {tr('Queued — will send when online')} · {formatTime(new Date(item.ts).toISOString())}
                       </div>
-                      {item.text && <div className="dm-bubble">{item.text}</div>}
+                      {item.text && <div className="dm-bubble">{renderTextWithLinks(item.text, item.id)}</div>}
                       {item.attachments && item.attachments.length > 0 && (
                         <div className="msg-attachments dm-attachments">
                           {item.attachments.map((att) => (
@@ -6057,38 +6256,6 @@ function MainApp({
             </div>
           </div>
         </div>
-      )}
-
-      {voiceChannelId && (
-        <VoicePanel
-          channelName={community?.channels.find((c) => c.channel_id === voiceChannelId)?.name ?? 'voice'}
-          localStream={localStream}
-          screenStream={screenStream}
-          muted={voiceMuted}
-          deafened={voiceDeafened}
-          peers={voicePeers}
-          devices={voiceDevices}
-          selectedMic={selectedMic}
-          selectedCam={selectedCam}
-          selectedSpeaker={selectedSpeaker}
-          supportsSpeakerSelection={supportsSpeakerSelection}
-          pushToTalk={pushToTalk}
-          pttActive={pttActive}
-          noiseMode={noiseMode}
-          peerVolumes={peerVolumes}
-          onToggleMute={toggleVoiceMute}
-          onToggleDeafen={toggleVoiceDeafen}
-          onToggleScreenShare={toggleScreenShare}
-          onTogglePushToTalk={togglePushToTalk}
-          onPttDown={() => setPttHeld(true)}
-          onPttUp={() => setPttHeld(false)}
-          onChangeNoiseMode={changeNoiseMode}
-          onPeerVolume={setPeerVolume}
-          onChangeMic={changeMic}
-          onChangeCam={changeCam}
-          onChangeSpeaker={changeSpeaker}
-          onLeave={leaveVoice}
-        />
       )}
 
       {dmCall && (
