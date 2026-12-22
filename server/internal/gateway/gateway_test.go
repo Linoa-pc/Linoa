@@ -224,3 +224,71 @@ func TestGatewaySubscribeStreamAndStubs(t *testing.T) {
 		t.Fatalf("expected heartbeat_ack, got %v", f)
 	}
 }
+
+func TestGatewayOAuthTokenScopes(t *testing.T) {
+	env := setupGateway(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+
+	app := &store.OAuthApp{
+		AppID: ulid.New("app"), OwnerUserID: env.user.UserID, Name: "OAuth Client",
+		ClientID: ulid.New("cid"), RedirectURIs: []string{"https://client.example/cb"},
+		Scopes: []string{"read", "gateway"}, CreatedAt: now.Format(timeLayout),
+	}
+	if err := env.st.CreateOAuthApp(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	mkToken := func(scope string) (string, *store.OAuthToken) {
+		access := "oauth-access-" + ulid.New("tok")
+		tok := &store.OAuthToken{
+			TokenID: ulid.New("otk"), AppID: app.AppID, UserID: env.user.UserID, DeviceID: env.deviceID,
+			AccessTokenHash: auth.HashToken(access), RefreshTokenHash: auth.HashToken("refresh-" + access),
+			Scope: scope, AccessExpiresAt: now.Add(time.Hour).Format(timeLayout),
+			RefreshExpiresAt: now.Add(24 * time.Hour).Format(timeLayout), CreatedAt: now.Format(timeLayout),
+		}
+		if err := env.st.CreateOAuthToken(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+		return access, tok
+	}
+	wsURL := "ws" + strings.TrimPrefix(env.ts.URL, "http") + "/gateway/v1"
+
+	// A token without the gateway scope must be rejected.
+	noGatewayToken, _ := mkToken("read")
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := readFrame(t, ctx, ws); f["op"] != "hello" {
+		t.Fatalf("expected hello, got %v", f)
+	}
+	writeFrame(t, ctx, ws, "identify", map[string]any{"token": noGatewayToken, "device_id": env.deviceID})
+	if f := readFrame(t, ctx, ws); f["op"] != "error" {
+		t.Fatalf("expected unauthorized error, got %v", f)
+	}
+	ws.CloseNow()
+
+	// A token with the gateway scope identifies as an OAuth-backed session.
+	gatewayToken, tok := mkToken("read gateway")
+	ws, _, err = websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if f := readFrame(t, ctx, ws); f["op"] != "hello" {
+		t.Fatalf("expected hello, got %v", f)
+	}
+	writeFrame(t, ctx, ws, "identify", map[string]any{"token": gatewayToken, "device_id": env.deviceID})
+	ready := readFrame(t, ctx, ws)
+	if ready["op"] != "ready" {
+		t.Fatalf("expected ready, got %v", ready)
+	}
+	rd := ready["d"].(map[string]any)
+	if rd["session_id"] != "oauth-"+tok.TokenID {
+		t.Fatalf("unexpected oauth session id: %v", rd["session_id"])
+	}
+	if rd["user"].(map[string]any)["handle"] != "alice@server-a.example" {
+		t.Fatalf("unexpected ready user: %v", rd["user"])
+	}
+}

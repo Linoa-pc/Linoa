@@ -87,5 +87,8 @@ func (s *Store) RevokeDevice(ctx context.Context, userID, deviceID, now string) 
 	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id = ?`, now, deviceID); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE device_id = ?`, now, deviceID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

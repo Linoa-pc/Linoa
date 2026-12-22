@@ -25,6 +25,9 @@ import type {
   LinoaEvent,
   LoginResponse,
   Member,
+  OAuthApp,
+  OAuthAuthorizeInfo,
+  OAuthConnection,
   OutgoingWebhook,
   Role,
   ReportView,
@@ -404,6 +407,44 @@ export class Api {
 
   deleteServerBot(userId: string): Promise<void> {
     return this.request('DELETE', `/api/v1/server/bots/${userId}`, undefined);
+  }
+
+  listOAuthApps(): Promise<{ apps: OAuthApp[] }> {
+    return this.request('GET', '/api/v1/oauth/apps');
+  }
+
+  createOAuthApp(input: {
+    name: string;
+    description: string;
+    redirect_uris: string[];
+    scopes: string[];
+    client_type: 'public' | 'confidential';
+  }): Promise<{ app: OAuthApp; client_secret: string | null }> {
+    return this.request('POST', '/api/v1/oauth/apps', input);
+  }
+
+  deleteOAuthApp(appId: string): Promise<void> {
+    return this.request('DELETE', `/api/v1/oauth/apps/${encodeURIComponent(appId)}`, undefined);
+  }
+
+  listOAuthConnections(): Promise<{ connections: OAuthConnection[] }> {
+    return this.request('GET', '/api/v1/oauth/connected');
+  }
+
+  revokeOAuthConnection(tokenId: string): Promise<void> {
+    return this.request('DELETE', `/api/v1/oauth/connected/${encodeURIComponent(tokenId)}`, undefined);
+  }
+
+  getOAuthAuthorize(query: Record<string, string>): Promise<OAuthAuthorizeInfo> {
+    const q = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => {
+      if (v) q.set(k, v);
+    });
+    return this.request('GET', `/api/v1/oauth/authorize?${q.toString()}`);
+  }
+
+  decideOAuthAuthorize(input: Record<string, string> & { decision: 'approve' | 'deny' }): Promise<{ redirect_url: string }> {
+    return this.request('POST', '/api/v1/oauth/authorize', input);
   }
 
   getUser(handle: string): Promise<User> {

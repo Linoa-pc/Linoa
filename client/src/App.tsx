@@ -9,9 +9,11 @@ import { CommunityAssetsSection } from './CommunityAssetsSection';
 import { CommunityWebhooksSection } from './CommunityWebhooksSection';
 import { CommunityOutgoingWebhooksSection } from './CommunityOutgoingWebhooksSection';
 import DeviceVerificationModal from './DeviceVerificationModal';
+import DeveloperAppsModal from './DeveloperAppsModal';
 import ForwardModal from './ForwardModal';
 import GroupMembersModal from './GroupMembersModal';
 import NotificationSettingsModal from './NotificationSettingsModal';
+import OAuthConsentScreen from './OAuthConsentScreen';
 import PinnedMessagesModal from './PinnedMessagesModal';
 import ProfileModal from './ProfileModal';
 import ReportModal from './ReportModal';
@@ -396,6 +398,9 @@ function AuthScreen({
   const { t: tr } = useI18n();
   const [serverUrl, setServerUrl] = useState(() => {
     try {
+      if (typeof window !== 'undefined' && window.location.pathname === '/oauth/authorize') {
+        return window.location.origin;
+      }
       const last = localStorage.getItem('linoa.lastServerUrl');
       if (last) return last;
     } catch {
@@ -1516,6 +1521,7 @@ function MainApp({
   const [serverSetup, setServerSetup] = useState<ServerSetupState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
+  const [appsOpen, setAppsOpen] = useState(false);
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [groupMembersOpen, setGroupMembersOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -4884,6 +4890,9 @@ function MainApp({
                 <button className="text-btn" onClick={() => setAccountOpen(true)}>
                   {tr('Security')}
                 </button>
+                <button className="text-btn" onClick={() => setAppsOpen(true)}>
+                  {tr('Apps')}
+                </button>
                 <button className="text-btn" onClick={() => setBookmarksOpen(true)}>
                   {tr('Saved messages')}{bookmarkedIds.size > 0 ? ` (${bookmarkedIds.size})` : ''}
                 </button>
@@ -5010,6 +5019,9 @@ function MainApp({
                 </button>
                 <button className="text-btn" onClick={() => setAccountOpen(true)}>
                   {tr('Security')}
+                </button>
+                <button className="text-btn" onClick={() => setAppsOpen(true)}>
+                  {tr('Apps')}
                 </button>
                 <button className="text-btn" onClick={() => setBookmarksOpen(true)}>
                   {tr('Saved messages')}{bookmarkedIds.size > 0 ? ` (${bookmarkedIds.size})` : ''}
@@ -6123,6 +6135,10 @@ function MainApp({
             )}
           </div>
         </div>
+      )}
+
+      {appsOpen && (
+        <DeveloperAppsModal api={api} showToast={showToast} onClose={() => setAppsOpen(false)} />
       )}
 
       {accountsOpen && (
@@ -8022,6 +8038,17 @@ export default function App() {
         accounts={accounts}
         onSwitchAccount={handleSwitchAccount}
         onRemoveAccount={handleRemoveAccount}
+      />
+    );
+  }
+  const onOAuthAuthorizeRoute = typeof window !== 'undefined' && window.location.pathname === '/oauth/authorize';
+  if (onOAuthAuthorizeRoute) {
+    return (
+      <OAuthConsentScreen
+        key={`oauth:${session.serverUrl}:${session.user.user_id}`}
+        session={session}
+        onSessionUpdate={handleSessionUpdate}
+        onLogout={handleLogout}
       />
     );
   }

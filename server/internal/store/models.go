@@ -124,6 +124,46 @@ type BotCommand struct {
 	BotAvatarJSON  *string
 }
 
+type OAuthApp struct {
+	AppID            string
+	OwnerUserID      string
+	Name             string
+	Description      string
+	ClientID         string
+	ClientSecretHash *string
+	RedirectURIs     []string
+	Scopes           []string
+	CreatedAt        string
+	RevokedAt        *string
+}
+
+type OAuthCode struct {
+	CodeHash            string
+	AppID               string
+	UserID              string
+	RedirectURI         string
+	Scope               string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	ExpiresAt           string
+	CreatedAt           string
+}
+
+type OAuthToken struct {
+	TokenID          string
+	AppID            string
+	UserID           string
+	DeviceID         string
+	AccessTokenHash  string
+	RefreshTokenHash string
+	Scope            string
+	AccessExpiresAt  string
+	RefreshExpiresAt string
+	CreatedAt        string
+	RevokedAt        *string
+	LastUsedAt       *string
+}
+
 type Ban struct {
 	CommunityID string
 	UserHandle  string

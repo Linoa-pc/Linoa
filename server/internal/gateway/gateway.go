@@ -141,7 +141,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = ws.Close(websocket.StatusPolicyViolation, "bad identify")
 		return
 	}
-	u, dev, sess, err := g.authenticate(r.Context(), id.Token, id.DeviceID)
+	u, dev, sessionID, err := g.authenticate(r.Context(), id.Token, id.DeviceID)
 	if err != nil {
 		wctx, wc := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = ws.Write(wctx, websocket.MessageText, errorFrame("unauthorized", "invalid or expired access token", "", "", nil))
@@ -152,7 +152,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	c := &client{
 		gw: g, ws: ws, send: make(chan []byte, sendBuffer),
-		user: u, deviceID: dev.DeviceID, sessionID: sess.SessionID,
+		user: u, deviceID: dev.DeviceID, sessionID: sessionID,
 		subs: map[string]bool{}, channels: map[string]bool{}, voiceChannels: map[string]bool{},
 	}
 
@@ -166,7 +166,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ready := marshalFrame("ready", map[string]any{
-		"session_id": sess.SessionID,
+		"session_id": sessionID,
 		"user": map[string]any{
 			"user_id":      u.UserID,
 			"handle":       u.Localpart + "@" + g.svc.ServerName(),
@@ -240,30 +240,65 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (g *Gateway) authenticate(ctx context.Context, token, deviceID string) (*store.User, *store.Device, *store.Session, error) {
+func (g *Gateway) authenticate(ctx context.Context, token, deviceID string) (*store.User, *store.Device, string, error) {
 	if strings.TrimSpace(token) == "" {
-		return nil, nil, nil, errors.New("missing token")
+		return nil, nil, "", errors.New("missing token")
 	}
-	sess, err := g.st.GetSessionByAccessHash(ctx, auth.HashToken(token))
-	if err != nil || sess.RevokedAt != nil {
-		return nil, nil, nil, errors.New("invalid session")
+	hash := auth.HashToken(token)
+	sess, err := g.st.GetSessionByAccessHash(ctx, hash)
+	if err == nil && sess.RevokedAt == nil {
+		exp, parseErr := time.Parse(time.RFC3339Nano, sess.AccessExpiresAt)
+		if parseErr != nil || !time.Now().Before(exp) {
+			return nil, nil, "", errors.New("expired token")
+		}
+		if deviceID != "" && deviceID != sess.DeviceID {
+			return nil, nil, "", errors.New("device mismatch")
+		}
+		dev, err := g.st.GetDevice(ctx, sess.DeviceID)
+		if err != nil || dev.RevokedAt != nil || dev.UserID != sess.UserID {
+			return nil, nil, "", errors.New("revoked device")
+		}
+		u, err := g.st.GetUserByID(ctx, sess.UserID)
+		if err != nil || u.DeletedAt != nil {
+			return nil, nil, "", errors.New("account not found")
+		}
+		return u, dev, sess.SessionID, nil
 	}
-	exp, err := time.Parse(time.RFC3339Nano, sess.AccessExpiresAt)
+	// Gateway access for third-party OAuth tokens requires the gateway scope.
+	ot, err := g.st.GetOAuthTokenByAccessHash(ctx, hash)
+	if err != nil || ot.RevokedAt != nil {
+		return nil, nil, "", errors.New("invalid token")
+	}
+	exp, err := time.Parse(time.RFC3339Nano, ot.AccessExpiresAt)
 	if err != nil || !time.Now().Before(exp) {
-		return nil, nil, nil, errors.New("expired token")
+		return nil, nil, "", errors.New("expired token")
 	}
-	if deviceID != "" && deviceID != sess.DeviceID {
-		return nil, nil, nil, errors.New("device mismatch")
+	app, err := g.st.GetOAuthApp(ctx, ot.AppID)
+	if err != nil || app.RevokedAt != nil {
+		return nil, nil, "", errors.New("application revoked")
 	}
-	dev, err := g.st.GetDevice(ctx, sess.DeviceID)
-	if err != nil || dev.RevokedAt != nil || dev.UserID != sess.UserID {
-		return nil, nil, nil, errors.New("revoked device")
+	hasGateway := false
+	for _, scope := range strings.Fields(ot.Scope) {
+		if scope == "gateway" {
+			hasGateway = true
+			break
+		}
 	}
-	u, err := g.st.GetUserByID(ctx, sess.UserID)
-	if err != nil {
-		return nil, nil, nil, errors.New("account not found")
+	if !hasGateway {
+		return nil, nil, "", errors.New("gateway scope required")
 	}
-	return u, dev, sess, nil
+	if deviceID != "" && deviceID != ot.DeviceID {
+		return nil, nil, "", errors.New("device mismatch")
+	}
+	dev, err := g.st.GetDevice(ctx, ot.DeviceID)
+	if err != nil || dev.RevokedAt != nil || dev.UserID != ot.UserID {
+		return nil, nil, "", errors.New("revoked device")
+	}
+	u, err := g.st.GetUserByID(ctx, ot.UserID)
+	if err != nil || u.DeletedAt != nil {
+		return nil, nil, "", errors.New("account not found")
+	}
+	return u, dev, "oauth-" + ot.TokenID, nil
 }
 
 // enqueue must be called with g.mu held (or before the client is registered).

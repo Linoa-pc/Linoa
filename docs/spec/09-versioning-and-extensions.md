@@ -43,6 +43,7 @@ Feature flags are strings in `protocol.features`. Implementations MUST ignore fl
 | `push.wakeup` | Server can dispatch content-free wake-up push notifications | Defined |
 | `discovery.directory` | Server exposes the public directory endpoint `GET /api/v1/discover/communities` | Defined |
 | `voice.webrtc` | Voice/video channel signaling over the gateway and host-relayed federation signaling ([11-voice.md](11-voice.md)) | Defined |
+| `oauth.pkce` | OAuth 2.0 Authorization Code + PKCE for external clients and integrations ([05-client-api.md](05-client-api.md) §11) | Defined |
 | `federation.replicated` | Server supports replicated community authority mode | Reserved |
 | `e2ee.channel-encryption` | E2EE community channels | Reserved |
 | `search` | Server-side search endpoint | Reserved |

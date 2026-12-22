@@ -48,6 +48,7 @@ type authInfo struct {
 	user    *store.User
 	device  *store.Device
 	session *store.Session
+	oauth   *oauthAuthContext
 }
 
 type authedHandler func(http.ResponseWriter, *http.Request, *authInfo)
@@ -64,6 +65,16 @@ func New(cfg Config, svc *core.Service, log *slog.Logger) *Server {
 	mux.HandleFunc("GET /.well-known/webfinger", s.handleWebFinger)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/discover/communities", s.handleDiscover)
+
+	mux.HandleFunc("POST /api/v1/oauth/token", s.handleOAuthToken)
+	mux.HandleFunc("POST /api/v1/oauth/revoke", s.handleOAuthRevoke)
+	mux.HandleFunc("GET /api/v1/oauth/authorize", s.requireAuth(s.handleOAuthAuthorizeInfo))
+	mux.HandleFunc("POST /api/v1/oauth/authorize", s.requireAuth(s.handleOAuthAuthorizeDecision))
+	mux.HandleFunc("GET /api/v1/oauth/apps", s.requireAuth(s.handleOAuthListApps))
+	mux.HandleFunc("POST /api/v1/oauth/apps", s.requireAuth(s.handleOAuthCreateApp))
+	mux.HandleFunc("DELETE /api/v1/oauth/apps/{app_id}", s.requireAuth(s.handleOAuthDeleteApp))
+	mux.HandleFunc("GET /api/v1/oauth/connected", s.requireAuth(s.handleOAuthConnectedList))
+	mux.HandleFunc("DELETE /api/v1/oauth/connected/{token_id}", s.requireAuth(s.handleOAuthConnectedRevoke))
 
 	mux.HandleFunc("POST /api/v1/auth/pow/challenge", s.handlePowChallenge)
 	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
@@ -284,22 +295,55 @@ func (s *Server) requireAuth(next authedHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing bearer token")
 			return
 		}
-		sess, err := s.store.GetSessionByAccessHash(r.Context(), auth.HashToken(token))
-		if err != nil || sess.RevokedAt != nil || isExpired(sess.AccessExpiresAt) {
+		hash := auth.HashToken(token)
+		sess, sessErr := s.store.GetSessionByAccessHash(r.Context(), hash)
+		if sessErr == nil && sess.RevokedAt == nil && !isExpired(sess.AccessExpiresAt) {
+			dev, err := s.store.GetDevice(r.Context(), sess.DeviceID)
+			if err != nil || dev.RevokedAt != nil || dev.UserID != sess.UserID {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "device revoked")
+				return
+			}
+			usr, err := s.store.GetUserByID(r.Context(), sess.UserID)
+			if err != nil || usr.DeletedAt != nil {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "account not found")
+				return
+			}
+			next(w, r, &authInfo{user: usr, device: dev, session: sess})
+			return
+		}
+		// Fall back to a third-party OAuth access token.
+		ot, err := s.store.GetOAuthTokenByAccessHash(r.Context(), hash)
+		if err != nil || ot.RevokedAt != nil || isExpired(ot.AccessExpiresAt) {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "invalid or expired access token")
 			return
 		}
-		dev, err := s.store.GetDevice(r.Context(), sess.DeviceID)
-		if err != nil || dev.RevokedAt != nil || dev.UserID != sess.UserID {
+		app, err := s.store.GetOAuthApp(r.Context(), ot.AppID)
+		if err != nil || app.RevokedAt != nil {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "application revoked")
+			return
+		}
+		dev, err := s.store.GetDevice(r.Context(), ot.DeviceID)
+		if err != nil || dev.RevokedAt != nil || dev.UserID != ot.UserID {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "device revoked")
 			return
 		}
-		usr, err := s.store.GetUserByID(r.Context(), sess.UserID)
-		if err != nil {
+		usr, err := s.store.GetUserByID(r.Context(), ot.UserID)
+		if err != nil || usr.DeletedAt != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "account not found")
 			return
 		}
-		next(w, r, &authInfo{user: usr, device: dev, session: sess})
+		scopes := oauthScopeSet(ot.Scope)
+		if !oauthAllows(r.Method, r.URL.Path, scopes) {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+			writeError(w, http.StatusForbidden, "insufficient_scope", "OAuth token scope does not allow this endpoint")
+			return
+		}
+		_ = s.store.TouchOAuthToken(r.Context(), ot.TokenID, formatTime(time.Now()))
+		next(w, r, &authInfo{
+			user:   usr,
+			device: dev,
+			oauth:  &oauthAuthContext{Token: ot, App: app, Scopes: scopes},
+		})
 	}
 }
 

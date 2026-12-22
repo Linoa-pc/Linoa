@@ -715,4 +715,53 @@ var migrations = [][]string{
 		)`,
 		`CREATE INDEX idx_equivocation_community ON equivocation_proofs(community_id, detected_at DESC)`,
 	},
+	// Version 26: OAuth 2.0 third-party app connections (PKCE)
+	{
+		`CREATE TABLE oauth_apps (
+			app_id TEXT PRIMARY KEY,
+			owner_user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			client_id TEXT NOT NULL UNIQUE,
+			client_secret_hash TEXT,
+			redirect_uris_json TEXT NOT NULL,
+			scopes_json TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			revoked_at TEXT
+		)`,
+		`CREATE INDEX idx_oauth_apps_owner ON oauth_apps(owner_user_id)`,
+		`CREATE TABLE oauth_codes (
+			code_hash TEXT PRIMARY KEY,
+			app_id TEXT NOT NULL REFERENCES oauth_apps(app_id) ON DELETE CASCADE,
+			user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+			redirect_uri TEXT NOT NULL,
+			scope TEXT NOT NULL,
+			code_challenge TEXT NOT NULL,
+			code_challenge_method TEXT NOT NULL DEFAULT 'S256',
+			expires_at TEXT NOT NULL,
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX idx_oauth_codes_app ON oauth_codes(app_id)`,
+		`CREATE TABLE oauth_tokens (
+			token_id TEXT PRIMARY KEY,
+			app_id TEXT NOT NULL REFERENCES oauth_apps(app_id) ON DELETE CASCADE,
+			user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+			device_id TEXT NOT NULL,
+			access_token_hash TEXT NOT NULL UNIQUE,
+			refresh_token_hash TEXT NOT NULL UNIQUE,
+			scope TEXT NOT NULL,
+			access_expires_at TEXT NOT NULL,
+			refresh_expires_at TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			revoked_at TEXT,
+			last_used_at TEXT
+		)`,
+		`CREATE INDEX idx_oauth_tokens_app ON oauth_tokens(app_id, user_id)`,
+		`CREATE INDEX idx_oauth_tokens_user ON oauth_tokens(user_id, created_at DESC)`,
+		`CREATE TABLE oauth_refresh_history (
+			token_hash TEXT PRIMARY KEY,
+			token_id TEXT NOT NULL REFERENCES oauth_tokens(token_id) ON DELETE CASCADE,
+			replaced_at TEXT NOT NULL
+		)`,
+	},
 }

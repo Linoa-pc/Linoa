@@ -108,6 +108,10 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request, ai *a
 			return
 		}
 		active := make([]map[string]any, 0, len(sessions))
+		currentSessionID := ""
+		if ai.session != nil {
+			currentSessionID = ai.session.SessionID
+		}
 		for _, sess := range sessions {
 			if sess.RevokedAt != nil || isExpired(sess.RefreshExpiresAt) {
 				continue
@@ -115,7 +119,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request, ai *a
 			active = append(active, map[string]any{
 				"session_id": sess.SessionID,
 				"created_at": sess.CreatedAt,
-				"current":    sess.SessionID == ai.session.SessionID,
+				"current":    currentSessionID != "" && sess.SessionID == currentSessionID,
 			})
 		}
 		dev := deviceJSON(d)

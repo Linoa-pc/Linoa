@@ -10,7 +10,7 @@ Clients talk only to their home server. For remote communities, the home server 
 
 ## 1. Conventions
 
-- **Authentication**: `Authorization: Bearer <access_token>` on every endpoint except the public endpoints marked "none": `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/recover`, `POST /auth/mfa/verify`, and `GET /discover/communities`.
+- **Authentication**: `Authorization: Bearer <access_token>` on every endpoint except the public endpoints marked "none": `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/recover`, `POST /auth/mfa/verify`, `POST /oauth/token`, `POST /oauth/revoke`, and `GET /discover/communities`.
 - **Content type**: `application/json; charset=utf-8` for JSON bodies; raw bytes for attachment/image content.
 - **Handle parameters**: path parameters containing a handle (`handle@server`) MUST be percent-encoded by the client (e.g., `bob%40server-b.example`).
 - **Errors**: same JSON error shape and codes as federation ([04-federation-api.md](04-federation-api.md) §1.2), plus:
@@ -732,7 +732,114 @@ Normative details are in [08-e2ee.md](08-e2ee.md).
 
 Real-time events, channel subscriptions, typing, and read-state sync use the WebSocket gateway at `wss://<server>/gateway/v1`. See [06-gateway.md](06-gateway.md).
 
-## 11. Reserved (Not in v0.2)
+## 11. OAuth 2.0 Third-Party Applications
+
+External clients and integrations can connect to a user's Linoa account through OAuth 2.0 Authorization Code + PKCE. Sessions created this way are scoped bearer tokens rather than first-party login sessions: they are tied to a device created for the app, can be listed and revoked by the user, and cannot call account-security, server-administration, bot-management, or OAuth-management routes.
+
+Servers advertise support with the `oauth.pkce` feature flag ([09-versioning-and-extensions.md](09-versioning-and-extensions.md) §3).
+
+### 11.1 Scopes
+
+| Scope | Allows |
+|---|---|
+| `profile` | Read user profiles (`GET /users/*`, including `/users/@me`). |
+| `read` | Read communities, channels, messages, members, search, bookmarks, notification preferences, and other non-security GET endpoints. |
+| `write` | Perform mutations: send/edit/delete messages, reactions, read state, bookmarks, profile changes, community/channel/member operations allowed by the user's permissions. |
+| `gateway` | Connect to the WebSocket gateway ([06-gateway.md](06-gateway.md)) as the app device. |
+| `e2ee` | Use E2EE endpoints: `/e2ee/*`, `PUT /users/@me/identity-key`, and device key/key-package/certificate endpoints. |
+
+Scope enforcement rules:
+
+- OAuth tokens MUST NOT access `/api/v1/auth/*`, `/api/v1/server/*`, `/api/v1/bots/*`, or `/api/v1/oauth/*`, and MUST NOT call `DELETE /users/@me` or `DELETE /devices/*`. These require a first-party session.
+- `GET`/`HEAD` on `/users/*` requires `profile` or `read` (except `/users/@me/notification-prefs`, which requires `read`). Other `GET`/`HEAD` requests require `read`. All other methods require `write`.
+- E2EE routes and device key endpoints require `e2ee`.
+- Gateway connections require `gateway`.
+- Insufficient scope returns `403 insufficient_scope` using the normal API error shape.
+
+### 11.2 App Management (first-party session)
+
+Apps are owned by the user who registers them. Redirect URIs MUST be exact-match registered values, at most 5 per app, using `https`, loopback `http` (`localhost`, `127.0.0.1`, `::1`), or `linoa://`; fragments and userinfo are rejected. PKCE with `S256` is mandatory for every app.
+
+| Method & Path | Request / Response |
+|---|---|
+| `GET /oauth/apps` | `200 { "apps": [{ "app_id", "name", "description", "client_id", "client_type", "redirect_uris", "scopes", "created_at" }] }` |
+| `POST /oauth/apps` | `{ "name", "description"?, "redirect_uris": [...], "scopes"?: [...], "client_type"?: "public" or "confidential" }` → `201 { "app": {...}, "client_secret": "csec_..." or null }`. The secret is returned once for confidential clients; public clients use PKCE only. Omitted/empty `scopes` means all supported scopes. |
+| `DELETE /oauth/apps/{app_id}` | `204`. Revokes the app, all of its tokens and app devices, removes its KeyPackages, and discards pending authorization codes. |
+| `GET /oauth/connected` | `200 { "connections": [{ "token_id", "app_id", "name", "description", "client_id", "scopes", "created_at", "expires_at", "last_used_at"? }] }` |
+| `DELETE /oauth/connected/{token_id}` | `204`. Revokes the token pair and its app device, removes its KeyPackages, and revokes sessions for that device. |
+
+### 11.3 Authorization Code Flow
+
+1. The external app generates a PKCE `code_verifier` (43–128 chars from `[A-Za-z0-9._~-]`) and `code_challenge = base64url(SHA-256(verifier))` (43 base64url chars), then opens the user's browser at:
+
+```
+https://<server>/oauth/authorize?
+  response_type=code&client_id=...&redirect_uri=...&scope=profile+read&
+  state=...&code_challenge=...&code_challenge_method=S256
+```
+
+2. If not signed in, the Linoa web client signs the user in and shows a consent screen. `GET /oauth/authorize` (auth) validates the request and returns:
+
+```json
+{
+  "app": { "app_id": "app_...", "name": "...", "description": "...", "client_id": "cid_...", "client_type": "public", "owner_handle": "alice@server-a.example" },
+  "redirect_uri": "https://app.example/callback",
+  "scopes": ["profile", "read"],
+  "scope_descriptions": { "profile": "...", "read": "..." },
+  "scope": "profile read",
+  "state": "...",
+  "requested_by": "alice@server-a.example"
+}
+```
+
+   Requested scopes default to the app's registered scopes when `scope` is omitted, and MUST be a subset of the app's registered scopes. An unregistered `redirect_uri`, revoked/unknown `client_id`, unsupported scope, missing PKCE, or non-`S256` method yields `400 invalid_request` before any consent UI or redirect.
+
+3. `POST /oauth/authorize` (auth) with the same fields plus `"decision": "approve" | "deny"`:
+
+- Approve: `200 { "redirect_url": "<redirect_uri>?code=<single-use code>&state=<state>" }`. The code expires in 5 minutes and is consumed atomically on first exchange.
+- Deny: `200 { "redirect_url": "<redirect_uri>?error=access_denied&error_description=...&state=<state>" }`.
+
+4. The app exchanges the code at `POST /oauth/token` (`application/x-www-form-urlencoded` or JSON; `client_id`/`client_secret` may also be supplied via HTTP Basic):
+
+```json
+{
+  "grant_type": "authorization_code",
+  "code": "...",
+  "redirect_uri": "https://app.example/callback",
+  "client_id": "cid_...",
+  "client_secret": "csec_...",
+  "code_verifier": "..."
+}
+```
+
+   Success (`200`, `Cache-Control: no-store`):
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "...",
+  "scope": "profile read",
+  "app_id": "app_..."
+}
+```
+
+   Access tokens last 1 hour; refresh tokens last 30 days. Each successful authorization creates a device named `App: <app name>` for the app.
+
+5. Refresh with `grant_type=refresh_token` and the current `refresh_token` (plus client authentication). Tokens rotate on every refresh; replaying a previously used refresh token revokes the token family and its app device, returning `400 invalid_grant`.
+
+6. Revoke a token with `POST /oauth/revoke` (`token` = access or refresh token, optional `client_id`). The endpoint returns `200` even for unknown tokens; when `client_id` is supplied and does not match the token's app, it returns `400 invalid_client`.
+
+Token/revoke endpoint errors use the OAuth error shape `{ "error": "...", "error_description": "..." }` with `invalid_request` (`400`), `invalid_client` (`401`), `invalid_grant` (`400`), `unsupported_grant_type` (`400`), or `server_error` (`500`). The token and revoke endpoints are public and MUST NOT require a Linoa session.
+
+### 11.4 Client Behavior
+
+- The consent screen MUST clearly show the app name, developer handle (when available), destination host, and every requested scope with a human-readable description before the user approves.
+- Users can review and revoke connected apps from the client's Apps & integrations screen (Connected apps), and revoke an app's access immediately.
+- Tokens MUST be stored by third-party clients using platform-appropriate secure storage; access tokens are bearer credentials and MUST only be sent over HTTPS (loopback development excepted).
+
+## 12. Reserved (Not in v0.2)
 
 - Bot command execution engines and federated command discovery (bot accounts and client slash-command registration/autocomplete are implemented as extensions; see §4.14 and §4.15).
 - Separate container threads (the reference implementation uses reply-based thread views as an extension).

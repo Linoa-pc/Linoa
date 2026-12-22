@@ -184,7 +184,7 @@ func (s *Service) SetPublisher(p Publisher) {
 
 // BuildDescriptor signs a server descriptor reflecting the current server settings.
 func (s *Service) BuildDescriptor(settings *store.ServerSettings) (*descriptor.Descriptor, error) {
-	features := []string{"federation.host", "federation.participant", "e2ee.mls", "voice.webrtc"}
+	features := []string{"federation.host", "federation.participant", "e2ee.mls", "voice.webrtc", "oauth.pkce"}
 	if settings.DirectoryEnabled {
 		features = append(features, "discovery.directory")
 	}

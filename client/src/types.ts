@@ -224,6 +224,47 @@ export interface BotCommand {
   updated_at?: string;
 }
 
+export interface OAuthApp {
+  app_id: string;
+  name: string;
+  description: string;
+  client_id: string;
+  client_type: 'public' | 'confidential';
+  redirect_uris: string[];
+  scopes: string[];
+  created_at: string;
+  client_secret?: string;
+}
+
+export interface OAuthConnection {
+  token_id: string;
+  app_id: string;
+  name: string;
+  description: string;
+  client_id: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at?: string | null;
+  expires_at: string;
+}
+
+export interface OAuthAuthorizeInfo {
+  app: {
+    app_id: string;
+    name: string;
+    description: string;
+    client_id: string;
+    client_type: 'public' | 'confidential';
+    owner_handle?: string;
+  };
+  redirect_uri: string;
+  scopes: string[];
+  scope_descriptions: Record<string, string>;
+  scope: string;
+  state: string;
+  requested_by: string;
+}
+
 export interface WebhookInfo {
   webhook_id?: string;
   name?: string;
