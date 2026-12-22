@@ -154,6 +154,9 @@ export class Api {
   onTokens: ((accessToken: string, refreshToken: string) => void) | null = null;
   // Optional hook used to pick up tokens refreshed by another tab sharing the account.
   getStoredTokens: (() => { accessToken: string; refreshToken: string } | null) | null = null;
+  // Cleared for the rest of this session if the server reports that our
+  // actor_signature key_id no longer matches the registered identity key.
+  actorSignatureDisabled = false;
   private refreshPromise: Promise<void> | null = null;
 
   constructor(baseUrl: string, access?: string | null, refresh?: string | null, deviceId?: string | null) {
@@ -274,6 +277,36 @@ export class Api {
       throw new ApiError(res.status, err?.code || `http_${res.status}`, err?.message || res.statusText);
     }
     return data as T;
+  }
+
+  // Sends an actor-signed mutation. If the server rejects the signature because
+  // this client's identity key is stale (for example after another device
+  // registered a different key), retry once without the optional signature and
+  // stop signing for the rest of the session so messages keep flowing.
+  private async requestWithActorSignature<T>(
+    method: string,
+    path: string,
+    signedBody: unknown,
+    unsignedBody: unknown,
+    actorSignature: ActorSignature | null | undefined,
+    idempotencyKey?: string,
+  ): Promise<T> {
+    if (!actorSignature || this.actorSignatureDisabled) {
+      return this.request<T>(method, path, unsignedBody, true, idempotencyKey);
+    }
+    try {
+      return await this.request<T>(method, path, signedBody, true, idempotencyKey);
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.message.toLowerCase().includes('actor_signature key_id does not match')
+      ) {
+        this.actorSignatureDisabled = true;
+        return this.request<T>(method, path, unsignedBody, true);
+      }
+      throw err;
+    }
   }
 
   // After a 401 on a raw fetch, refresh once unless another concurrent request
@@ -821,11 +854,12 @@ export class Api {
       mentionRoles,
       forwardedFrom,
     });
-    return this.request(
+    return this.requestWithActorSignature(
       'POST',
       `/api/v1/channels/${channelId}/messages`,
       actorSignature ? { ...payload, actor_signature: actorSignature } : payload,
-      true,
+      payload,
+      actorSignature,
       idempotencyKey,
     );
   }
@@ -1075,10 +1109,13 @@ export class Api {
   }
 
   editMessage(eventId: string, content: string, actorSignature?: ActorSignature | null): Promise<{ event: LinoaEvent }> {
-    return this.request(
+    const unsigned = { content };
+    return this.requestWithActorSignature(
       'PATCH',
       `/api/v1/messages/${eventId}`,
-      actorSignature ? { content, actor_signature: actorSignature } : { content },
+      actorSignature ? { ...unsigned, actor_signature: actorSignature } : unsigned,
+      unsigned,
+      actorSignature,
     );
   }
 
@@ -1099,26 +1136,32 @@ export class Api {
   }
 
   deleteMessage(eventId: string, actorSignature?: ActorSignature | null): Promise<{ event: LinoaEvent }> {
-    return this.request(
+    return this.requestWithActorSignature(
       'DELETE',
       `/api/v1/messages/${eventId}`,
       actorSignature ? { actor_signature: actorSignature } : undefined,
+      undefined,
+      actorSignature,
     );
   }
 
   addReaction(eventId: string, emoji: string, actorSignature?: ActorSignature | null): Promise<{ event: LinoaEvent | null }> {
-    return this.request(
+    return this.requestWithActorSignature(
       'PUT',
       `/api/v1/messages/${eventId}/reactions/${encodeURIComponent(emoji)}`,
       actorSignature ? { actor_signature: actorSignature } : undefined,
+      undefined,
+      actorSignature,
     );
   }
 
   removeReaction(eventId: string, emoji: string, actorSignature?: ActorSignature | null): Promise<{ event: LinoaEvent | null }> {
-    return this.request(
+    return this.requestWithActorSignature(
       'DELETE',
       `/api/v1/messages/${eventId}/reactions/${encodeURIComponent(emoji)}`,
       actorSignature ? { actor_signature: actorSignature } : undefined,
+      undefined,
+      actorSignature,
     );
   }
 

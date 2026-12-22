@@ -238,3 +238,47 @@ func TestActorSignatureFederated(t *testing.T) {
 		t.Fatalf("host canonical event signatures invalid: %v", err)
 	}
 }
+
+func TestIdentityKeyCannotBeOverwritten(t *testing.T) {
+	base := newTestAPI(t, "open").URL
+	alice, _, _ := registerUser(t, base, "alice")
+	handle := "alice@" + testServerName
+
+	makeKey := func() map[string]any {
+		pub, priv, err := signing.GenerateKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyID := ulid.New("ikey")
+		createdAt := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		publicKey := signing.PublicKeyToBase64(pub)
+		canon, err := jcs.Canonicalize(map[string]any{
+			"kind": "linoa.identity_key.v1", "handle": handle, "key_id": keyID,
+			"public_key": publicKey, "created_at": createdAt,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{
+			"identity_key": map[string]any{"key_id": keyID, "alg": "ed25519", "public_key": publicKey, "created_at": createdAt},
+			"proof":        map[string]any{"alg": "ed25519", "value": signing.SignRaw(priv, canon)},
+		}
+	}
+
+	resp, out := doReq(t, "PUT", base+"/api/v1/users/@me/identity-key", alice, makeKey())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("initial identity key: %d %v", resp.StatusCode, out)
+	}
+	resp, out = doReq(t, "PUT", base+"/api/v1/users/@me/identity-key", alice, makeKey())
+	if resp.StatusCode != http.StatusConflict || out["error"].(map[string]any)["code"] != "conflict" {
+		t.Fatalf("overwrite should conflict: %d %v", resp.StatusCode, out)
+	}
+	resp, _ = doReq(t, "DELETE", base+"/api/v1/users/@me/identity-key", alice, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete identity key status=%d", resp.StatusCode)
+	}
+	resp, out = doReq(t, "PUT", base+"/api/v1/users/@me/identity-key", alice, makeKey())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("register after delete: %d %v", resp.StatusCode, out)
+	}
+}

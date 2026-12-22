@@ -77,6 +77,18 @@ func (s *Service) RegisterIdentityKey(ctx context.Context, actor *store.User, in
 	if err := signing.VerifyRaw(pub, canon, in.Proof.Value); err != nil {
 		return fmt.Errorf("%w: identity key proof is invalid", ErrInvalid)
 	}
+	// A user has one portable identity key. Do not let another device or
+	// session silently replace it (which would break actor signatures and
+	// device certificates on existing devices). Re-registering the same key is
+	// idempotent; changing it requires deleting the old key first.
+	if actor.IdentityKeyJSON != nil && strings.TrimSpace(*actor.IdentityKeyJSON) != "" {
+		var existing IdentityKeyBody
+		if err := json.Unmarshal([]byte(*actor.IdentityKeyJSON), &existing); err == nil {
+			if existing.KeyID != ik.KeyID || existing.PublicKey != ik.PublicKey {
+				return fmt.Errorf("%w: an identity key is already registered; delete it before registering a different key", ErrConflict)
+			}
+		}
+	}
 	raw, err := json.Marshal(map[string]any{"key_id": ik.KeyID, "alg": "ed25519", "public_key": ik.PublicKey, "created_at": ik.CreatedAt})
 	if err != nil {
 		return err

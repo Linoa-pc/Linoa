@@ -3550,6 +3550,7 @@ function MainApp({
 
   const signActorEvent = useCallback(
     async (type: string, channelId: string, payload: unknown): Promise<ActorSignature | null> => {
+      if (api.actorSignatureDisabled) return null;
       const mgr = e2eeRef.current;
       if (!mgr) return null;
       try {
@@ -3558,7 +3559,7 @@ function MainApp({
         return null;
       }
     },
-    [],
+    [api],
   );
 
   const flushOutbox = useCallback(async () => {

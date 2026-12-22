@@ -400,19 +400,52 @@ export class LinoaE2EE {
     this.store = this.loadStore();
     const store = this.store;
 
-    // Master identity key (Ed25519).
-    if (!store.master.keyId) {
-      const priv = ed25519.utils.randomSecretKey();
-      const pub = ed25519.getPublicKey(priv);
-      store.master = {
-        keyId: newId('ikey'),
-        privateKey: bytesToB64Url(priv),
-        publicKey: bytesToB64Url(pub),
-        createdAt: new Date().toISOString(),
-      };
-      this.save();
+    // Reconcile the user's registered identity key with this device's local
+    // master key. A user has one identity key shared across devices; a new or
+    // stale device must never overwrite the key registered by another device.
+    let registeredIdentity: { keyId: string; publicKey: string } | null | undefined;
+    try {
+      const me = await this.api.getMe();
+      const raw = me.identity_key;
+      if (raw && typeof raw === 'object') {
+        const obj = raw as { key_id?: unknown; public_key?: unknown };
+        registeredIdentity =
+          typeof obj.key_id === 'string' && typeof obj.public_key === 'string'
+            ? { keyId: obj.key_id, publicKey: obj.public_key }
+            : null;
+      } else {
+        registeredIdentity = null;
+      }
+    } catch {
+      // Unknown registration state: avoid publishing or signing blindly.
+      registeredIdentity = undefined;
     }
-    if (!store.identityPublished) {
+
+    if (registeredIdentity === undefined) {
+      store.identityPublished = false;
+      this.save();
+    } else if (registeredIdentity) {
+      const matches =
+        !!store.master.keyId &&
+        store.master.keyId === registeredIdentity.keyId &&
+        store.master.publicKey === registeredIdentity.publicKey;
+      // On mismatch, leave this device's local key unused: actor signatures
+      // and device certificates require the registered key's private key.
+      store.identityPublished = matches;
+      this.save();
+    } else {
+      // No identity key is registered yet: create one if needed and publish it.
+      if (!store.master.keyId) {
+        const priv = ed25519.utils.randomSecretKey();
+        const pub = ed25519.getPublicKey(priv);
+        store.master = {
+          keyId: newId('ikey'),
+          privateKey: bytesToB64Url(priv),
+          publicKey: bytesToB64Url(pub),
+          createdAt: new Date().toISOString(),
+        };
+        this.save();
+      }
       const m = store.master;
       const priv = b64UrlToBytes(m.privateKey);
       const proofCore = jcs({
@@ -444,7 +477,7 @@ export class LinoaE2EE {
       store.device.deviceKeyId = res.device_key_id;
       this.save();
     }
-    if (!store.device.certUploaded) {
+    if (store.identityPublished && !store.device.certUploaded && store.master.keyId && store.master.privateKey) {
       const createdAt = new Date().toISOString();
       const statement = {
         kind: 'linoa.device_cert.v1',
