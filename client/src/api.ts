@@ -24,6 +24,8 @@ import type {
   JoinResult,
   LinoaEvent,
   LoginResponse,
+  MessageHistory,
+  ScheduledMessage,
   Member,
   OAuthApp,
   OAuthAuthorizeInfo,
@@ -750,7 +752,7 @@ export class Api {
     return res.blob();
   }
 
-  createChannel(communityId: string, input: { name: string; topic?: string; visibility?: string }): Promise<{ channel: Channel; event: LinoaEvent }> {
+  createChannel(communityId: string, input: { name: string; topic?: string; visibility?: string; slowmode_seconds?: number }): Promise<{ channel: Channel; event: LinoaEvent }> {
     return this.request('POST', `/api/v1/communities/${communityId}/channels`, input);
   }
 
@@ -764,6 +766,7 @@ export class Api {
       allowed_roles?: string[];
       overrides?: ChannelOverride[];
       position?: number;
+      slowmode_seconds?: number;
     },
   ): Promise<{ channel: Channel; event: LinoaEvent }> {
     return this.request('PATCH', `/api/v1/channels/${channelId}`, input);
@@ -862,6 +865,34 @@ export class Api {
       actorSignature,
       idempotencyKey,
     );
+  }
+
+  scheduleMessage(
+    channelId: string,
+    input: {
+      content: string;
+      reply_to?: string | null;
+      attachments?: AttachmentRef[];
+      mentions?: string[];
+      mention_roles?: string[];
+      mention_everyone?: boolean;
+      scheduled_for: string;
+    },
+  ): Promise<{ scheduled_message: ScheduledMessage }> {
+    return this.request('POST', `/api/v1/channels/${channelId}/scheduled-messages`, input);
+  }
+
+  listScheduledMessages(channelId?: string): Promise<{ scheduled_messages: ScheduledMessage[] }> {
+    const q = channelId ? `?channel_id=${encodeURIComponent(channelId)}` : '';
+    return this.request('GET', `/api/v1/scheduled-messages${q}`);
+  }
+
+  cancelScheduledMessage(scheduleId: string): Promise<void> {
+    return this.request('DELETE', `/api/v1/scheduled-messages/${encodeURIComponent(scheduleId)}`, undefined);
+  }
+
+  getMessageHistory(eventId: string): Promise<MessageHistory> {
+    return this.request('GET', `/api/v1/messages/${eventId}/history`);
   }
 
   listBookmarks(): Promise<{ bookmarks: BookmarkView[] }> {

@@ -61,11 +61,19 @@ func (s *Service) remoteCreateChannel(ctx context.Context, actor *store.User, c 
 		}
 		position = *in.Position
 	}
+	slowmode := 0
+	if in.SlowmodeSeconds != nil {
+		if err := validateSlowmodeSeconds(*in.SlowmodeSeconds); err != nil {
+			return nil, nil, err
+		}
+		slowmode = *in.SlowmodeSeconds
+	}
 	now := nowStamp()
 	channelID := ulid.New("chn")
 	ch := &store.Channel{
 		ChannelID: channelID, CommunityID: c.CommunityID, Name: name, Topic: in.Topic, Category: in.Category,
-		Position: position, Visibility: visibility, AllowedRoles: allowed, Overrides: overrides, CreatedAt: now,
+		Position: position, Visibility: visibility, AllowedRoles: allowed, Overrides: overrides,
+		SlowmodeSeconds: slowmode, CreatedAt: now,
 	}
 	ev, err := s.submitCandidate(ctx, c.CommunityID, s.userHandle(actor), "channel.created", &channelID,
 		map[string]any{"channel": channelView(ch)})
@@ -123,6 +131,12 @@ func (s *Service) remoteUpdateChannel(ctx context.Context, actor *store.User, c 
 			return nil, nil, fmt.Errorf("%w: position must be >= 0", ErrInvalid)
 		}
 		changes["position"] = *in.Position
+	}
+	if in.SlowmodeSeconds != nil {
+		if err := validateSlowmodeSeconds(*in.SlowmodeSeconds); err != nil {
+			return nil, nil, err
+		}
+		changes["slowmode_seconds"] = *in.SlowmodeSeconds
 	}
 	if len(changes) == 0 {
 		return nil, nil, fmt.Errorf("%w: no changes supplied", ErrInvalid)

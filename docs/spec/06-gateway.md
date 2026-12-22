@@ -66,7 +66,7 @@ Unknown operations and unknown fields in `d` MUST be ignored. Binary frames are 
   "d": {
     "token": "<access_token>",
     "device_id": "dev_01JCKZ8Q4M2X9R7T3V5W6Y8B9M",
-    "client": { "name": "linoa-web", "version": "0.2.0" }
+    "client": { "name": "linoa-web", "version": "0.3.0" }
   }
 }
 ```

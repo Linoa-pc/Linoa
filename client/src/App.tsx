@@ -10,6 +10,7 @@ import { CommunityWebhooksSection } from './CommunityWebhooksSection';
 import { CommunityOutgoingWebhooksSection } from './CommunityOutgoingWebhooksSection';
 import DeviceVerificationModal from './DeviceVerificationModal';
 import DeveloperAppsModal from './DeveloperAppsModal';
+import EditHistoryModal from './EditHistoryModal';
 import ForwardModal from './ForwardModal';
 import GroupMembersModal from './GroupMembersModal';
 import NotificationSettingsModal from './NotificationSettingsModal';
@@ -24,6 +25,7 @@ import { loadNotificationSound, playNotificationSound, saveNotificationSound, ty
 import { loadNotifyPrefs, sanitizeNotifyPrefs, saveNotifyPrefs, shouldNotifyChannelMessage, type NotifyPayload } from './notifyPrefs';
 import { loadAppearance, saveAppearance, type Appearance, type AccentName, type DensityName, type ThemeName } from './appearance';
 import SearchModal from './SearchModal';
+import ScheduledMessagesModal from './ScheduledMessagesModal';
 import { MembersSection, RolesSection } from './CommunityAdminSections';
 import { LinoaE2EE, type DmAttachment, type DmCallSignal, type DmConversation, type DmSnapshot } from './e2ee';
 import { LangSwitch, useI18n } from './i18n';
@@ -901,6 +903,7 @@ function MessageRow({
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(msg.content);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const mine = msg.actor === meHandle;
 
@@ -938,6 +941,11 @@ function MessageRow({
         <button type="button" onClick={() => { close(); onForward(msg); }}>
           {tr('Forward')}
         </button>
+        {msg.edited && (
+          <button type="button" onClick={() => { close(); setHistoryOpen(true); }}>
+            {tr('Edit history')}
+          </button>
+        )}
         {msg.actor !== meHandle && (
           <button type="button" onClick={() => { close(); onReport(msg); }}>
             {tr('Report')}
@@ -976,6 +984,7 @@ function MessageRow({
   }
 
   return (
+    <>
     <div id={`msg-${msg.id}`} className={`msg-row ${msg.redacted ? 'msg-deleted' : ''}`}>
       {msg.webhook ? (
         <span className="avatar avatar-webhook" title={msg.webhook.name || tr('Webhook')}>
@@ -1129,6 +1138,16 @@ function MessageRow({
         )}
       </div>
     </div>
+    {historyOpen && (
+      <EditHistoryModal
+        api={api}
+        messageId={msg.id}
+        authorName={msg.displayName}
+        renderContent={(content) => renderMessageContent(content, members, meHandle, roles, assetCtx)}
+        onClose={() => setHistoryOpen(false)}
+      />
+    )}
+    </>
   );
 }
 
@@ -1690,6 +1709,7 @@ function MainApp({
   const [groupMembersOpen, setGroupMembersOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [pinnedOpen, setPinnedOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(() => new Set());
   const pendingBookmarkRef = useRef<{ communityId: string; channelId: string; eventId: string } | null>(null);
@@ -4176,6 +4196,38 @@ function MainApp({
     }
   }
 
+  async function scheduleFromComposer(scheduledFor: string) {
+    if (!selectedChannelId || !community) return;
+    const channelId = selectedChannelId;
+    const content = draft;
+    const attachments = pendingAttachments;
+    const replyTo = replyToId;
+    const mentions = detectMentions(content, members);
+    const mentionRoleIds = (community.roles ?? [])
+      .filter((r) => r.role_id !== community.everyone_role_id && (r.mentionable || canMentionRoles) && content.includes(`@${r.name}`))
+      .map((r) => r.role_id);
+    const canMentionEveryone = isOwner || (community.permissions ?? []).includes('mention_everyone');
+    const mentionEveryone = canMentionEveryone && /(^|\s)@everyone\b/i.test(content);
+    await api.scheduleMessage(channelId, {
+      content,
+      reply_to: replyTo,
+      attachments,
+      mentions,
+      mention_roles: mentionRoleIds,
+      mention_everyone: mentionEveryone,
+      scheduled_for: scheduledFor,
+    });
+    setDraft('');
+    setCommandState(null);
+    persistDraft(`channel:${channelId}`, '');
+    setPendingAttachments([]);
+    setReplyToId(null);
+    setStickerPickerOpen(false);
+    setMentionState(null);
+    setScheduleOpen(false);
+    showToast(tr('Message scheduled'));
+  }
+
   async function sendSticker(asset: CustomAsset) {
     if (!selectedChannelId || sending || uploading) return;
     const content = `:${asset.name}:`;
@@ -5494,6 +5546,11 @@ function MainApp({
                 <span className="hash">#</span> {selectedChannel.name}
               </span>
               {selectedChannel.topic && <span className="channel-topic">{selectedChannel.topic}</span>}
+              {selectedChannel.slowmode_seconds > 0 && (
+                <span className="channel-slowmode" title={tr('Slow mode: {seconds}s between messages', { seconds: selectedChannel.slowmode_seconds })}>
+                  {tr('Slow mode {seconds}s', { seconds: selectedChannel.slowmode_seconds })}
+                </span>
+              )}
               <span className={`conn ${connection}`}>{connection === 'online' ? tr('● live') : connection === 'connecting' ? tr('○ connecting') : tr('○ offline')}</span>
               <button
                 type="button"
@@ -5512,6 +5569,15 @@ function MainApp({
                 onClick={() => setPinnedOpen(true)}
               >
                 <UiIcon name="pin" size={14} /> <span className="voice-join-label">{tr('Pinned')}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary small"
+                title={tr('Scheduled messages')}
+                aria-label={tr('Scheduled messages')}
+                onClick={() => setScheduleOpen(true)}
+              >
+                <UiIcon name="clock" size={14} /> <span className="voice-join-label">{tr('Scheduled')}</span>
               </button>
               {voiceChannelId !== selectedChannel.channel_id && (
                 <span className="voice-join-buttons">
@@ -5812,6 +5878,16 @@ function MainApp({
                   disabled={sending}
                 />
                 <button
+                  type="button"
+                  className="attach-btn"
+                  title={tr('Schedule message')}
+                  aria-label={tr('Schedule message')}
+                  disabled={sending || uploading || (!draft.trim() && pendingAttachments.length === 0)}
+                  onClick={() => setScheduleOpen(true)}
+                >
+                  <UiIcon name="clock" size={17} />
+                </button>
+                <button
                   className="primary"
                   type="submit"
                   disabled={sending || uploading || (!draft.trim() && pendingAttachments.length === 0)}
@@ -5977,6 +6053,19 @@ function MainApp({
             }
             showToast(tr('Channel updated'));
           }}
+          showToast={showToast}
+        />
+      )}
+
+      {scheduleOpen && (
+        <ScheduledMessagesModal
+          api={api}
+          channelId={selectedChannel?.channel_id ?? null}
+          channelName={selectedChannel?.name}
+          canSchedule={!!selectedChannel && (draft.trim().length > 0 || pendingAttachments.length > 0)}
+          draftPreview={draft.trim() || (pendingAttachments.length > 0 ? `${pendingAttachments.length} attachment(s)` : '')}
+          onSchedule={scheduleFromComposer}
+          onClose={() => setScheduleOpen(false)}
           showToast={showToast}
         />
       )}
@@ -7227,6 +7316,7 @@ function ChannelSettingsModal({
   const [visibility, setVisibility] = useState(channel.visibility);
   const [allowedRoles, setAllowedRoles] = useState<string[]>(channel.allowed_roles ?? []);
   const [position, setPosition] = useState(String(channel.position));
+  const [slowmodeSeconds, setSlowmodeSeconds] = useState(String(channel.slowmode_seconds ?? 0));
   const [overrides, setOverrides] = useState<ChannelOverride[]>(channel.overrides ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -7268,6 +7358,11 @@ function ChannelSettingsModal({
         setError(tr('Position must be a non-negative integer'));
         return;
       }
+      const slow = Number(slowmodeSeconds);
+      if (!Number.isInteger(slow) || slow < 0 || slow > 21600) {
+        setError(tr('Slow mode must be between 0 and 21600 seconds'));
+        return;
+      }
       const res = await api.updateChannel(channel.channel_id, {
         name: name.trim(),
         topic,
@@ -7276,6 +7371,7 @@ function ChannelSettingsModal({
         allowed_roles: visibility === 'restricted' ? allowedRoles : [],
         overrides,
         position: pos,
+        slowmode_seconds: slow,
       });
       await onSaved(res.channel);
     } catch (err) {
@@ -7307,6 +7403,10 @@ function ChannelSettingsModal({
         <label>
           {tr('Position (lower appears first)')}
           <input type="number" min={0} value={position} onChange={(e) => setPosition(e.target.value)} />
+        </label>
+        <label>
+          {tr('Slow mode (seconds between messages; 0 = off)')}
+          <input type="number" min={0} max={21600} value={slowmodeSeconds} onChange={(e) => setSlowmodeSeconds(e.target.value)} />
         </label>
         <label>
           {tr('Channel visibility')}

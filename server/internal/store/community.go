@@ -203,13 +203,13 @@ func (s *Store) ListRoles(ctx context.Context, communityID string) ([]*Role, err
 
 // Channels
 
-const channelColumns = `channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, created_at`
+const channelColumns = `channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, slowmode_seconds, created_at`
 
 func scanChannel(r rowScanner) (*Channel, error) {
 	var ch Channel
 	var topic, category sql.NullString
 	var allowed, overrides string
-	if err := r.Scan(&ch.ChannelID, &ch.CommunityID, &ch.Name, &topic, &category, &ch.Position, &ch.Visibility, &allowed, &overrides, &ch.CreatedAt); err != nil {
+	if err := r.Scan(&ch.ChannelID, &ch.CommunityID, &ch.Name, &topic, &category, &ch.Position, &ch.Visibility, &allowed, &overrides, &ch.SlowmodeSeconds, &ch.CreatedAt); err != nil {
 		return nil, err
 	}
 	ch.Topic = nullStr(topic)
@@ -248,6 +248,23 @@ func (s *Store) ListChannels(ctx context.Context, communityID string) ([]*Channe
 		out = append(out, ch)
 	}
 	return out, rows.Err()
+}
+
+// LatestChannelMessageAt returns the created_at of the actor's latest message
+// event in a channel, used to enforce slow mode.
+func (s *Store) LatestChannelMessageAt(ctx context.Context, channelID, actorHandle string) (string, bool, error) {
+	var createdAt string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT created_at FROM events WHERE channel_id = ? AND actor = ? AND type = 'message.created' ORDER BY seq DESC LIMIT 1`,
+		channelID, actorHandle,
+	).Scan(&createdAt)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return createdAt, true, nil
 }
 
 // Members

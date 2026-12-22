@@ -7071,3 +7071,116 @@ img.profile-avatar {
     flex-wrap: wrap;
   }
 }
+
+/* ---------- Channel slow mode, scheduled messages, edit history ---------- */
+
+.channel-slowmode {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--warning);
+  border: 1px solid rgba(210, 153, 34, 0.35);
+  background: rgba(210, 153, 34, 0.1);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.scheduled-modal {
+  width: 620px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.scheduled-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  margin-bottom: 14px;
+}
+.scheduled-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.scheduled-form-label,
+.scheduled-list-head {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.scheduled-draft-text {
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 90px;
+  overflow-y: auto;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.scheduled-list-head {
+  margin: 4px 0 8px;
+}
+.scheduled-list,
+.edit-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scheduled-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.scheduled-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.scheduled-item-meta,
+.edit-history-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.scheduled-item-content {
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 64px;
+  overflow-y: auto;
+}
+.edit-history-modal {
+  width: 620px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.edit-history-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.edit-history-content {
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

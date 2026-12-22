@@ -417,23 +417,34 @@ func (s *Service) ListMembersView(ctx context.Context, communityID string, viewe
 // ---- Channels ----
 
 type CreateChannelInput struct {
-	Name         string                  `json:"name"`
-	Topic        *string                 `json:"topic"`
-	Category     *string                 `json:"category"`
-	Visibility   string                  `json:"visibility"`
-	AllowedRoles []string                `json:"allowed_roles"`
-	Overrides    []store.ChannelOverride `json:"overrides"`
-	Position     *int                    `json:"position"`
+	Name            string                  `json:"name"`
+	Topic           *string                 `json:"topic"`
+	Category        *string                 `json:"category"`
+	Visibility      string                  `json:"visibility"`
+	AllowedRoles    []string                `json:"allowed_roles"`
+	Overrides       []store.ChannelOverride `json:"overrides"`
+	Position        *int                    `json:"position"`
+	SlowmodeSeconds *int                    `json:"slowmode_seconds"`
 }
 
 type UpdateChannelInput struct {
-	Name         *string                  `json:"name"`
-	Topic        *string                  `json:"topic"`
-	Category     *string                  `json:"category"`
-	Visibility   *string                  `json:"visibility"`
-	AllowedRoles *[]string                `json:"allowed_roles"`
-	Overrides    *[]store.ChannelOverride `json:"overrides"`
-	Position     *int                     `json:"position"`
+	Name            *string                  `json:"name"`
+	Topic           *string                  `json:"topic"`
+	Category        *string                  `json:"category"`
+	Visibility      *string                  `json:"visibility"`
+	AllowedRoles    *[]string                `json:"allowed_roles"`
+	Overrides       *[]store.ChannelOverride `json:"overrides"`
+	Position        *int                     `json:"position"`
+	SlowmodeSeconds *int                     `json:"slowmode_seconds"`
+}
+
+const maxSlowmodeSeconds = 21600
+
+func validateSlowmodeSeconds(v int) error {
+	if v < 0 || v > maxSlowmodeSeconds {
+		return fmt.Errorf("%w: slowmode_seconds must be between 0 and %d", ErrInvalid, maxSlowmodeSeconds)
+	}
+	return nil
 }
 
 func validateChannelConfig(roles []*store.Role, visibility string, allowedRoles []string, overrides []store.ChannelOverride) error {
@@ -505,20 +516,28 @@ func (s *Service) CreateChannel(ctx context.Context, actor *store.User, communit
 		}
 		position = *in.Position
 	}
+	slowmode := 0
+	if in.SlowmodeSeconds != nil {
+		if err := validateSlowmodeSeconds(*in.SlowmodeSeconds); err != nil {
+			return nil, nil, err
+		}
+		slowmode = *in.SlowmodeSeconds
+	}
 	now := nowStamp()
 	channelID := ulid.New("chn")
 	ch := &store.Channel{
 		ChannelID: channelID, CommunityID: communityID, Name: name, Topic: in.Topic, Category: in.Category,
-		Position: position, Visibility: visibility, AllowedRoles: allowed, Overrides: overrides, CreatedAt: now,
+		Position: position, Visibility: visibility, AllowedRoles: allowed, Overrides: overrides,
+		SlowmodeSeconds: slowmode, CreatedAt: now,
 	}
 	allowedJSON, _ := json.Marshal(allowed)
 	overridesJSON, _ := json.Marshal(overrides)
 	var ev *event.Event
 	err = s.st.WithTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO channels (channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			ch.ChannelID, ch.CommunityID, ch.Name, nullableStr(ch.Topic), nullableStr(ch.Category), ch.Position, ch.Visibility, string(allowedJSON), string(overridesJSON), now,
+			`INSERT INTO channels (channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, slowmode_seconds, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ch.ChannelID, ch.CommunityID, ch.Name, nullableStr(ch.Topic), nullableStr(ch.Category), ch.Position, ch.Visibility, string(allowedJSON), string(overridesJSON), ch.SlowmodeSeconds, now,
 		); err != nil {
 			return err
 		}
@@ -594,6 +613,13 @@ func (s *Service) UpdateChannel(ctx context.Context, actor *store.User, channelI
 		updated.Position = *in.Position
 		changes["position"] = *in.Position
 	}
+	if in.SlowmodeSeconds != nil {
+		if err := validateSlowmodeSeconds(*in.SlowmodeSeconds); err != nil {
+			return nil, nil, err
+		}
+		updated.SlowmodeSeconds = *in.SlowmodeSeconds
+		changes["slowmode_seconds"] = *in.SlowmodeSeconds
+	}
 	if len(changes) == 0 {
 		return nil, nil, fmt.Errorf("%w: no changes supplied", ErrInvalid)
 	}
@@ -606,8 +632,8 @@ func (s *Service) UpdateChannel(ctx context.Context, actor *store.User, channelI
 	var ev *event.Event
 	err = s.st.WithTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE channels SET name = ?, topic = ?, category = ?, position = ?, visibility = ?, allowed_roles_json = ?, overrides_json = ? WHERE channel_id = ?`,
-			updated.Name, nullableStr(updated.Topic), nullableStr(updated.Category), updated.Position, updated.Visibility, string(allowedJSON), string(overridesJSON), channelID,
+			`UPDATE channels SET name = ?, topic = ?, category = ?, position = ?, visibility = ?, allowed_roles_json = ?, overrides_json = ?, slowmode_seconds = ? WHERE channel_id = ?`,
+			updated.Name, nullableStr(updated.Topic), nullableStr(updated.Category), updated.Position, updated.Visibility, string(allowedJSON), string(overridesJSON), updated.SlowmodeSeconds, channelID,
 		); err != nil {
 			return err
 		}

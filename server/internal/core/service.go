@@ -196,7 +196,7 @@ func (s *Service) BuildDescriptor(settings *store.ServerSettings) (*descriptor.D
 		Description: settings.Description,
 		Software: &descriptor.Software{
 			Name:    "linoa-server",
-			Version: "0.2.0-dev",
+			Version: "0.3.0",
 		},
 		Protocol: descriptor.Protocol{
 			Name:     "linoa",
@@ -384,14 +384,15 @@ type AuthorityView struct {
 }
 
 type ChannelView struct {
-	ChannelID    string                  `json:"channel_id"`
-	Name         string                  `json:"name"`
-	Topic        *string                 `json:"topic"`
-	Category     *string                 `json:"category"`
-	Position     int                     `json:"position"`
-	Visibility   string                  `json:"visibility"`
-	AllowedRoles []string                `json:"allowed_roles"`
-	Overrides    []store.ChannelOverride `json:"overrides"`
+	ChannelID       string                  `json:"channel_id"`
+	Name            string                  `json:"name"`
+	Topic           *string                 `json:"topic"`
+	Category        *string                 `json:"category"`
+	Position        int                     `json:"position"`
+	Visibility      string                  `json:"visibility"`
+	AllowedRoles    []string                `json:"allowed_roles"`
+	Overrides       []store.ChannelOverride `json:"overrides"`
+	SlowmodeSeconds int                     `json:"slowmode_seconds"`
 }
 
 type RoleView struct {
@@ -476,6 +477,7 @@ func channelView(ch *store.Channel) ChannelView {
 	return ChannelView{
 		ChannelID: ch.ChannelID, Name: ch.Name, Topic: ch.Topic, Category: ch.Category,
 		Position: ch.Position, Visibility: ch.Visibility, AllowedRoles: allowed, Overrides: overrides,
+		SlowmodeSeconds: ch.SlowmodeSeconds,
 	}
 }
 

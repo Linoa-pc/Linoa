@@ -75,16 +75,17 @@ type ChannelOverride struct {
 }
 
 type Channel struct {
-	ChannelID    string
-	CommunityID  string
-	Name         string
-	Topic        *string
-	Category     *string
-	Position     int
-	Visibility   string
-	AllowedRoles []string
-	Overrides    []ChannelOverride
-	CreatedAt    string
+	ChannelID       string
+	CommunityID     string
+	Name            string
+	Topic           *string
+	Category        *string
+	Position        int
+	Visibility      string
+	AllowedRoles    []string
+	Overrides       []ChannelOverride
+	SlowmodeSeconds int
+	CreatedAt       string
 }
 
 type Role struct {

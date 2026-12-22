@@ -91,9 +91,45 @@ func validateMessageContent(content string, hasAttachments bool) error {
 	return nil
 }
 
+func canBypassSlowmode(c *store.Community, m *store.Member, roles []*store.Role) bool {
+	return isOwner(c, m) || hasPerm(communityPermissions(c, m, roles), "manage_messages")
+}
+
+func (s *Service) checkSlowmode(ctx context.Context, ch *store.Channel, actorHandle string, bypass bool) error {
+	if ch.SlowmodeSeconds <= 0 || bypass {
+		return nil
+	}
+	last, ok, err := s.st.LatestChannelMessageAt(ctx, ch.ChannelID, actorHandle)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, last)
+	if err != nil {
+		return nil
+	}
+	wait := time.Duration(ch.SlowmodeSeconds)*time.Second - time.Since(t)
+	if wait <= 0 {
+		return nil
+	}
+	secs := int(wait / time.Second)
+	if wait%time.Second != 0 {
+		secs++
+	}
+	if secs < 1 {
+		secs = 1
+	}
+	return fmt.Errorf("%w: slowmode active; retry in %ds", ErrRateLimited, secs)
+}
+
 func (s *Service) SendMessage(ctx context.Context, actor *store.User, channelID string, in SendMessageInput) (*event.Event, error) {
 	ch, c, m, roles, err := s.loadChannelContext(ctx, actor, channelID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkSlowmode(ctx, ch, s.userHandle(actor), canBypassSlowmode(c, m, roles)); err != nil {
 		return nil, err
 	}
 	if s.isRemoteCommunity(c) {

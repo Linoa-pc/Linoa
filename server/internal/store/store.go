@@ -764,4 +764,24 @@ var migrations = [][]string{
 			replaced_at TEXT NOT NULL
 		)`,
 	},
+	// Version 27: channel slow mode and message throttling lookup
+	{
+		`ALTER TABLE channels ADD COLUMN slowmode_seconds INTEGER NOT NULL DEFAULT 0`,
+		`CREATE INDEX idx_events_channel_actor_seq ON events(channel_id, actor, seq)`,
+		`CREATE TABLE scheduled_messages (
+			schedule_id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+			actor_handle TEXT NOT NULL,
+			channel_id TEXT NOT NULL REFERENCES channels(channel_id) ON DELETE CASCADE,
+			community_id TEXT NOT NULL,
+			request_json TEXT NOT NULL,
+			scheduled_for TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT '',
+			last_attempt_at TEXT
+		)`,
+		`CREATE INDEX idx_scheduled_messages_due ON scheduled_messages(scheduled_for)`,
+		`CREATE INDEX idx_scheduled_messages_user ON scheduled_messages(user_id, scheduled_for)`,
+	},
 }

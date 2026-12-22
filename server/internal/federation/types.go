@@ -21,14 +21,15 @@ type ChannelOverride struct {
 }
 
 type Channel struct {
-	ChannelID    string            `json:"channel_id"`
-	Name         string            `json:"name"`
-	Topic        *string           `json:"topic"`
-	Category     *string           `json:"category"`
-	Position     int               `json:"position"`
-	Visibility   string            `json:"visibility"`
-	AllowedRoles []string          `json:"allowed_roles"`
-	Overrides    []ChannelOverride `json:"overrides"`
+	ChannelID       string            `json:"channel_id"`
+	Name            string            `json:"name"`
+	Topic           *string           `json:"topic"`
+	Category        *string           `json:"category"`
+	Position        int               `json:"position"`
+	Visibility      string            `json:"visibility"`
+	AllowedRoles    []string          `json:"allowed_roles"`
+	Overrides       []ChannelOverride `json:"overrides"`
+	SlowmodeSeconds int               `json:"slowmode_seconds"`
 }
 
 type Role struct {

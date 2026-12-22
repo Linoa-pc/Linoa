@@ -749,6 +749,9 @@ func (s *Service) hostValidateMessageCreated(ctx context.Context, c *store.Commu
 	if isTimedOut(m) {
 		return nil, ErrTimedOut
 	}
+	if err := s.checkSlowmode(ctx, ch, req.Actor, canBypassSlowmode(c, m, roles)); err != nil {
+		return nil, err
+	}
 	var p struct {
 		Content         string                `json:"content"`
 		ReplyTo         *string               `json:"reply_to"`
@@ -1304,9 +1307,9 @@ func (s *Service) applyReplicaStateTx(ctx context.Context, tx *sql.Tx, ev *event
 		}
 		overridesJSON, _ := json.Marshal(overrides)
 		_, err := tx.ExecContext(ctx,
-			`INSERT OR REPLACE INTO channels (channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			ch.ChannelID, communityID, ch.Name, nullableStr(ch.Topic), nullableStr(ch.Category), ch.Position, ch.Visibility, string(allowed), string(overridesJSON), ev.CreatedAt,
+			`INSERT OR REPLACE INTO channels (channel_id, community_id, name, topic, category, position, visibility, allowed_roles_json, overrides_json, slowmode_seconds, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ch.ChannelID, communityID, ch.Name, nullableStr(ch.Topic), nullableStr(ch.Category), ch.Position, ch.Visibility, string(allowed), string(overridesJSON), ch.SlowmodeSeconds, ev.CreatedAt,
 		)
 		return err
 
@@ -1321,13 +1324,14 @@ func (s *Service) applyReplicaStateTx(ctx context.Context, tx *sql.Tx, ev *event
 			return nil
 		}
 		specs := map[string]fieldSpec{
-			"name":          {"name", rawStringValue},
-			"topic":         {"topic", rawNullableStringValue},
-			"category":      {"category", rawNullableStringValue},
-			"position":      {"position", rawIntValue},
-			"visibility":    {"visibility", rawStringValue},
-			"allowed_roles": {"allowed_roles_json", rawJSONTextValue},
-			"overrides":     {"overrides_json", rawJSONTextValue},
+			"name":             {"name", rawStringValue},
+			"topic":            {"topic", rawNullableStringValue},
+			"category":         {"category", rawNullableStringValue},
+			"position":         {"position", rawIntValue},
+			"visibility":       {"visibility", rawStringValue},
+			"allowed_roles":    {"allowed_roles_json", rawJSONTextValue},
+			"overrides":        {"overrides_json", rawJSONTextValue},
+			"slowmode_seconds": {"slowmode_seconds", rawIntValue},
 		}
 		return applyFieldChangesTx(ctx, tx, "channels", "channel_id", *ev.ChannelID, p.Changes, specs)
 
@@ -1616,6 +1620,7 @@ func (s *Service) RunFederationWorker(ctx context.Context, interval time.Duratio
 			_ = s.ProcessDeliveriesOnce(ctx)
 			_ = s.ProcessE2EEDeliveriesOnce(ctx)
 			_ = s.ProcessOutboundWebhooksOnce(ctx)
+			_ = s.ProcessScheduledMessagesOnce(ctx)
 			if tick%60 == 0 && s.checkpointSyncMu.TryLock() {
 				go func() {
 					defer s.checkpointSyncMu.Unlock()

@@ -22,7 +22,8 @@ export type UiIconName =
   | 'forward'
   | 'webhook'
   | 'maximize'
-  | 'minimize';
+  | 'minimize'
+  | 'clock';
 
 export function UiIcon({ name, size = 16 }: { name: UiIconName; size?: number }) {
   return (
@@ -174,6 +175,12 @@ export function UiIcon({ name, size = 16 }: { name: UiIconName; size?: number })
           <path d="M21 8h-5V3" />
           <path d="M16 21v-5h5" />
           <path d="M8 21v-5H3" />
+        </>
+      )}
+      {name === 'clock' && (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
         </>
       )}
     </svg>

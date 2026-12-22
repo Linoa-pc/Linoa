@@ -71,6 +71,9 @@ func (s *Service) hostValidateChannelCreated(ctx context.Context, c *store.Commu
 	if ch.Position < 0 {
 		return nil, fmt.Errorf("%w: position must be >= 0", ErrInvalid)
 	}
+	if err := validateSlowmodeSeconds(ch.SlowmodeSeconds); err != nil {
+		return nil, err
+	}
 	if err := validateChannelConfig(roles, ch.Visibility, nonNilStrings(ch.AllowedRoles), convertFederationOverrides(ch.Overrides)); err != nil {
 		return nil, err
 	}
@@ -169,6 +172,14 @@ func (s *Service) hostValidateChannelUpdated(ctx context.Context, c *store.Commu
 						return nil, fmt.Errorf("%w: permission %q is not allowed in channel overrides", ErrInvalid, perm)
 					}
 				}
+			}
+		case "slowmode_seconds":
+			var v int
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return nil, fmt.Errorf("%w: invalid slowmode_seconds", ErrInvalid)
+			}
+			if err := validateSlowmodeSeconds(v); err != nil {
+				return nil, err
 			}
 		default:
 			return nil, fmt.Errorf("%w: unknown channel change %q", ErrInvalid, key)

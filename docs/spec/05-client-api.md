@@ -448,12 +448,12 @@ Hierarchy and anti-escalation rules are enforced by the host ([02-events.md](02-
 
 | Method & Path | Permission | Result |
 |---|---|---|
-| `POST /communities/{id}/channels` | `manage_channels` | Body `{ "name", "topic"?, "category"?, "visibility"?, "allowed_roles"?, "overrides"?, "position"? }` → `201 { "channel": Channel, "event": ... }` |
+| `POST /communities/{id}/channels` | `manage_channels` | Body `{ "name", "topic"?, "category"?, "visibility"?, "allowed_roles"?, "overrides"?, "position"?, "slowmode_seconds"? }` → `201 { "channel": Channel, "event": ... }` |
 | `PATCH /channels/{channel_id}` | `manage_channels` | Partial changes (including `overrides`) → `200 { "channel": Channel, "event": ... }` |
 | `DELETE /channels/{channel_id}` | `manage_channels` | → `200 { "event": ... }`. The host MAY reject deleting the last channel (`409 conflict`). |
 | `GET /communities/{id}/icon` | member | Community icon bytes (home proxy; safe headers §7.4). `404` if none. |
 
-Channel `overrides` enable per-role channel permissions such as read-only announcement channels (e.g., deny `send_messages` for `@everyone`) — see [02-events.md](02-events.md) §6.2.
+Channel `overrides` enable per-role channel permissions such as read-only announcement channels (e.g., deny `send_messages` for `@everyone`) — see [02-events.md](02-events.md) §6.2. Channels also carry `slowmode_seconds` (0–21600, `0` = off): when nonzero, members without `manage_messages` (and non-owners) may send at most one `message.created` per interval in that channel; faster attempts return `429 rate_limited` with `retry in Ns` in the message. Slow mode is included in `channel.created` / `channel.updated` events and federated to participants.
 
 ### 4.10 Custom Emoji and Stickers
 
@@ -639,6 +639,26 @@ Serves the user's **community stream** from the home server's replica for cursor
 
 - Community-scoped events, role/member events, and channel metadata events (`channel.created`, `channel.updated`, `channel.deleted`) are returned in full; message and reaction events are returned as redacted stubs (`{community_id, seq, type:"redacted"}`) in this stream, keeping the community cursor contiguous without loading channel content. Channel content is fetched via §5.1.
 - `latest_seq` is the home server's applied cursor for the community.
+
+### 5.9 Scheduled Messages
+
+The reference server supports persistent client-scheduled messages. A scheduled message is stored on the home server and sent by a background worker at `scheduled_for`; permissions, slow mode, mentions, and attachments are validated again at send time.
+
+| Method & Path | Description |
+|---|---|
+| `POST /channels/{channel_id}/scheduled-messages` | Body `{ "content", "reply_to"?, "attachments"?, "mentions"?, "mention_roles"?, "mention_everyone"?, "forwarded_from"?, "scheduled_for": "<RFC 3339>" }` → `201 { "scheduled_message": ScheduledMessage }`. `scheduled_for` must be in the future (more than 1 second) and at most 365 days ahead; users may have at most 100 pending scheduled messages. |
+| `GET /scheduled-messages?channel_id={id}` | List the caller's pending scheduled messages (optionally filtered by channel), ascending by scheduled time: `200 { "scheduled_messages": [ScheduledMessage...] }`. |
+| `DELETE /scheduled-messages/{schedule_id}` | Cancel a pending scheduled message owned by the caller → `204` (`404 not_found` otherwise). |
+
+`ScheduledMessage` includes `schedule_id` (`sch_...`), `channel_id`, `channel_name`, `community_id`, `scheduled_for`, `created_at`, `content`, optional `reply_to`, `attachments`, and mention summary fields. If delivery temporarily fails (`429 rate_limited`, `503 host_unavailable`, or `409 origin_seq_conflict`), the worker retries with a short delay up to 10 attempts; permanent failures drop the pending entry.
+
+### 5.10 Message Edit History
+
+`GET /messages/{event_id}/history` (viewable channel member) → `200 { "message_id", "deleted": false, "versions": [{ "event_id", "content", "created_at", "kind": "original" | "edit" }...] }`.
+
+- Returns the original `message.created` payload and every non-redacted `message.edited` payload targeting it in ascending sequence order.
+- If the message was deleted/redacted, returns `{ "message_id", "deleted": true, "versions": [] }` so deleted content is never exposed.
+- Editing still appends canonical `message.edited` events; this endpoint is read-only and does not create events.
 
 ## 6. Read State
 

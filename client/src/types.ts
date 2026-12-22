@@ -75,6 +75,7 @@ export interface Channel {
   visibility: 'public' | 'restricted';
   allowed_roles: string[];
   overrides: ChannelOverride[];
+  slowmode_seconds: number;
 }
 
 export interface Role {
@@ -544,4 +545,33 @@ export interface ServerMetrics {
   devices_active: number;
   invites: number;
   audit_logs: number;
+}
+
+
+export interface ScheduledMessage {
+  schedule_id: string;
+  channel_id: string;
+  channel_name?: string;
+  community_id: string;
+  scheduled_for: string;
+  created_at: string;
+  content: string;
+  reply_to?: string | null;
+  attachments?: AttachmentRef[];
+  mention_count: number;
+  mention_roles?: string[];
+  mention_everyone?: boolean;
+}
+
+export interface MessageHistoryEntry {
+  event_id: string;
+  content: string;
+  created_at: string;
+  kind: 'original' | 'edit' | string;
+}
+
+export interface MessageHistory {
+  message_id: string;
+  deleted: boolean;
+  versions: MessageHistoryEntry[];
 }

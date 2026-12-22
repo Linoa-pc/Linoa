@@ -184,7 +184,7 @@ Response (`application/json`):
   "description": "Community host for the Gaming community",
   "software": {
     "name": "linoa-server",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "repository": "https://github.com/studio-nosa/linoa"
   },
   "protocol": {

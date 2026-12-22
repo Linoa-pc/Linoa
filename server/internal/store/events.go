@@ -548,3 +548,27 @@ func (s *Store) ListThreadEvents(ctx context.Context, communityID, channelID, ro
 	}
 	return out, rows.Err()
 }
+
+// ListMessageEdits returns all message.edited events targeting a message, in order.
+func (s *Store) ListMessageEdits(ctx context.Context, communityID, targetEventID string) ([]*event.Event, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+eventColumns+` FROM events
+		 WHERE community_id = ? AND type = 'message.edited'
+		   AND json_extract(payload_json, '$.target_event_id') = ?
+		 ORDER BY seq ASC`,
+		communityID, targetEventID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*event.Event{}
+	for rows.Next() {
+		ev, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
