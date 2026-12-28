@@ -48,6 +48,8 @@ func localProfileJSON(u *store.User, fullHandle string) map[string]any {
 		"avatar":       decodeAvatar(u.AvatarJSON),
 		"bio":          u.Bio,
 		"identity_key": decodeOptionalJSON(u.IdentityKeyJSON),
+		"status_text":  u.StatusText,
+		"status_emoji": u.StatusEmoji,
 		"created_at":   u.CreatedAt,
 	}
 }
@@ -112,6 +114,8 @@ func (s *Service) GetUserProfile(ctx context.Context, handleRaw string) (map[str
 		"avatar":       decodeRawJSON(profile.Avatar),
 		"bio":          profile.Bio,
 		"identity_key": decodeRawJSON(profile.IdentityKey),
+		"status_text":  profile.StatusText,
+		"status_emoji": profile.StatusEmoji,
 		"created_at":   profile.CreatedAt,
 		"home_server":  server,
 	}, nil
@@ -146,8 +150,9 @@ func (s *Service) GetUserAvatar(ctx context.Context, handleRaw string) (*AvatarC
 // PropagateProfileUpdate emits member.profile_updated events for communities
 // the user belongs to. Hosted communities are updated synchronously; remote
 // hosts are notified in the background (best-effort, matching the protocol).
-func (s *Service) PropagateProfileUpdate(ctx context.Context, u *store.User, displayChanged, avatarChanged bool) error {
-	if u == nil || (!displayChanged && !avatarChanged) {
+func (s *Service) PropagateProfileUpdate(ctx context.Context, u *store.User, displayChanged, avatarChanged bool, statusChanged ...bool) error {
+	status := len(statusChanged) > 0 && statusChanged[0]
+	if u == nil || (!displayChanged && !avatarChanged && !status) {
 		return nil
 	}
 	actorHandle := s.userHandle(u)
@@ -163,6 +168,8 @@ func (s *Service) PropagateProfileUpdate(ctx context.Context, u *store.User, dis
 		Profile: federation.Profile{
 			DisplayName: u.DisplayName,
 			Avatar:      avatarRaw,
+			StatusText:  u.StatusText,
+			StatusEmoji: u.StatusEmoji,
 		},
 	}
 	communities, err := s.st.ListCommunitiesByMember(ctx, actorHandle)
@@ -232,6 +239,9 @@ func (s *Service) hostValidateProfileUpdated(ctx context.Context, c *store.Commu
 	}
 	if strings.TrimSpace(p.Profile.DisplayName) == "" || utf8.RuneCountInString(p.Profile.DisplayName) > 64 {
 		return nil, fmt.Errorf("%w: display_name must be 1-64 characters", ErrInvalid)
+	}
+	if utf8.RuneCountInString(p.Profile.StatusText) > 128 || utf8.RuneCountInString(p.Profile.StatusEmoji) > 32 {
+		return nil, fmt.Errorf("%w: status is too long", ErrInvalid)
 	}
 	rawAvatar := strings.TrimSpace(string(p.Profile.Avatar))
 	if rawAvatar != "" && rawAvatar != "null" {

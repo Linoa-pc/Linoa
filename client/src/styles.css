@@ -7184,3 +7184,58 @@ img.profile-avatar {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ---------- Presence and custom status ---------- */
+
+.member-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-sidebar);
+  background: var(--text-faint);
+  box-sizing: content-box;
+}
+.presence-dot.presence-online {
+  background: var(--green, #3ddc84);
+}
+.presence-dot.presence-idle {
+  background: var(--warning, #f5c451);
+}
+.presence-dot.presence-dnd {
+  background: var(--danger, #ff6b6b);
+}
+.presence-dot.presence-offline {
+  background: var(--text-faint);
+}
+.member-status {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.user-status {
+  font-size: 10.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-fields {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+}
+.status-fields label {
+  min-width: 0;
+}

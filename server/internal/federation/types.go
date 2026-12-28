@@ -64,6 +64,8 @@ type CommunityDescriptor struct {
 type Profile struct {
 	DisplayName string          `json:"display_name"`
 	Avatar      json.RawMessage `json:"avatar"`
+	StatusText  string          `json:"status_text,omitempty"`
+	StatusEmoji string          `json:"status_emoji,omitempty"`
 }
 
 // UserProfile is the public profile returned by GET /federation/v1/users/{localpart}.
@@ -74,6 +76,8 @@ type UserProfile struct {
 	Avatar      json.RawMessage `json:"avatar"`
 	Bio         string          `json:"bio"`
 	IdentityKey json.RawMessage `json:"identity_key"`
+	StatusText  string          `json:"status_text"`
+	StatusEmoji string          `json:"status_emoji"`
 	CreatedAt   string          `json:"created_at"`
 }
 

@@ -35,6 +35,10 @@ type Publisher interface {
 	PublishReadState(userID, channelID string, seq uint64)
 	// PublishVoice delivers a raw voice-signaling frame to local sessions of targetHandle.
 	PublishVoice(targetHandle string, frame []byte)
+	// PublishPresence delivers a presence frame to local sessions of the given user IDs.
+	PublishPresence(userIDs []string, frame []byte)
+	// OnlineUsers returns the set of locally connected user IDs.
+	OnlineUsers() map[string]bool
 }
 
 // Service implements the domain logic of a single Linoa server.
@@ -408,6 +412,9 @@ type ProfileView struct {
 	DisplayName string `json:"display_name"`
 	Avatar      any    `json:"avatar"`
 	IsBot       bool   `json:"is_bot,omitempty"`
+	Presence    string `json:"presence,omitempty"`
+	StatusText  string `json:"status_text,omitempty"`
+	StatusEmoji string `json:"status_emoji,omitempty"`
 }
 
 type UserBriefView struct {
@@ -497,11 +504,18 @@ func (s *Service) memberView(m *store.Member) MemberView {
 	if roles == nil {
 		roles = []string{}
 	}
+	presence := "offline"
+	if serverPartOfHandle(m.UserHandle) == s.serverName {
+		presence = effectivePresence(m.PresenceStatus, s.onlineUsers()[m.UserID])
+	}
 	return MemberView{
 		User: UserBriefView{
-			UserID:  m.UserID,
-			Handle:  m.UserHandle,
-			Profile: ProfileView{DisplayName: m.DisplayName, Avatar: decodeAvatar(m.AvatarJSON), IsBot: m.IsBot},
+			UserID: m.UserID,
+			Handle: m.UserHandle,
+			Profile: ProfileView{
+				DisplayName: m.DisplayName, Avatar: decodeAvatar(m.AvatarJSON), IsBot: m.IsBot,
+				Presence: presence, StatusText: m.StatusText, StatusEmoji: m.StatusEmoji,
+			},
 		},
 		Roles: roles, HomeServer: s.serverName, JoinedAt: m.JoinedAt, TimedOutUntil: m.TimedOutUntil,
 	}

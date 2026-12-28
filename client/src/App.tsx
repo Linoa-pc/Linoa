@@ -403,6 +403,21 @@ function renderMessageContent(
   });
 }
 
+function presenceLabel(presence: string | undefined, tr: (key: string) => string): string {
+  switch (presence) {
+    case 'online':
+      return tr('Online');
+    case 'idle':
+      return tr('Idle');
+    case 'dnd':
+      return tr('Do not disturb');
+    case 'invisible':
+      return tr('Invisible');
+    default:
+      return tr('Offline');
+  }
+}
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -3550,6 +3565,37 @@ function MainApp({
             sendWs('subscribe_channel', maxSeq > 0 ? { channel_id: openChannel, since_seq: maxSeq } : { channel_id: openChannel });
           }
           rejoinVoiceAfterReconnect();
+        } else if (op === 'presence') {
+          const handle = d.handle as string | undefined;
+          if (!handle) return;
+          const presence = (d.presence as string) || 'offline';
+          const statusText = (d.status_text as string) || '';
+          const statusEmoji = (d.status_emoji as string) || '';
+          setMembers((prev) =>
+            prev.map((m) =>
+              m.user.handle === handle
+                ? {
+                    ...m,
+                    user: {
+                      ...m.user,
+                      profile: {
+                        ...m.user.profile,
+                        presence,
+                        status_text: statusText,
+                        status_emoji: statusEmoji,
+                      },
+                    },
+                  }
+                : m,
+            ),
+          );
+          if (handle === meHandleRef.current) {
+            setMe((prev) => ({
+              ...prev,
+              status_text: statusText,
+              status_emoji: statusEmoji,
+            }));
+          }
         } else if (op === 'event') {
           const item = d.event;
           if (!item || item.type === 'redacted') return;
@@ -5135,14 +5181,23 @@ function MainApp({
             </div>
             <footer className="sidebar-footer">
               <div className="user-card">
-                {myAvatarUrl ? (
-                  <img className="avatar small" src={myAvatarUrl} alt="" />
-                ) : (
-                  <div className="avatar small">{initials(me.display_name)}</div>
-                )}
+                <span className="member-avatar-wrap">
+                  {myAvatarUrl ? (
+                    <img className="avatar small" src={myAvatarUrl} alt="" />
+                  ) : (
+                    <div className="avatar small">{initials(me.display_name)}</div>
+                  )}
+                  <span
+                    className={`presence-dot presence-${me.presence_status === 'invisible' ? 'offline' : me.presence_status || 'online'}`}
+                    title={tr('Presence: {status}', { status: presenceLabel(me.presence_status, tr) })}
+                  />
+                </span>
                 <div className="user-meta">
                   <div className="user-name">{me.display_name}</div>
                   <div className="user-handle">{me.handle}</div>
+                  {(me.status_emoji || me.status_text) && (
+                    <div className="user-status">{me.status_emoji} {me.status_text}</div>
+                  )}
                 </div>
               </div>
               <div className="footer-actions">
@@ -5265,14 +5320,23 @@ function MainApp({
             </div>
             <footer className="sidebar-footer">
               <div className="user-card">
-                {myAvatarUrl ? (
-                  <img className="avatar small" src={myAvatarUrl} alt="" />
-                ) : (
-                  <div className="avatar small">{initials(me.display_name)}</div>
-                )}
+                <span className="member-avatar-wrap">
+                  {myAvatarUrl ? (
+                    <img className="avatar small" src={myAvatarUrl} alt="" />
+                  ) : (
+                    <div className="avatar small">{initials(me.display_name)}</div>
+                  )}
+                  <span
+                    className={`presence-dot presence-${me.presence_status === 'invisible' ? 'offline' : me.presence_status || 'online'}`}
+                    title={tr('Presence: {status}', { status: presenceLabel(me.presence_status, tr) })}
+                  />
+                </span>
                 <div className="user-meta">
                   <div className="user-name">{me.display_name}</div>
                   <div className="user-handle">{me.handle}</div>
+                  {(me.status_emoji || me.status_text) && (
+                    <div className="user-status">{me.status_emoji} {me.status_text}</div>
+                  )}
                 </div>
               </div>
               <div className="footer-actions">
@@ -5917,13 +5981,19 @@ function MainApp({
                 title={tr('View profile')}
                 onClick={() => setProfileHandle(m.user.handle)}
               >
-                <UserAvatar
-                  api={api}
-                  handle={m.user.handle}
-                  displayName={m.user.profile.display_name || m.user.handle}
-                  avatar={m.user.profile.avatar}
-                  className="avatar tiny"
-                />
+                <span className="member-avatar-wrap">
+                  <UserAvatar
+                    api={api}
+                    handle={m.user.handle}
+                    displayName={m.user.profile.display_name || m.user.handle}
+                    avatar={m.user.profile.avatar}
+                    className="avatar tiny"
+                  />
+                  <span
+                    className={`presence-dot presence-${m.user.profile.presence || 'offline'}`}
+                    title={tr('Presence: {status}', { status: presenceLabel(m.user.profile.presence, tr) })}
+                  />
+                </span>
                 <div className="member-meta">
                   <span className="member-name" style={color ? { color } : undefined}>
                     {m.user.profile.display_name || m.user.handle}
@@ -5931,6 +6001,11 @@ function MainApp({
                   {m.user.handle === community.owner && <span className="badge">{tr('owner')}</span>}
                   {m.user.profile.is_bot && <span className="badge bot-badge">{tr('BOT')}</span>}
                   {m.timed_out_until && new Date(m.timed_out_until).getTime() > Date.now() && <span className="badge warn">{tr('timed out')}</span>}
+                  {(m.user.profile.status_emoji || m.user.profile.status_text) && (
+                    <span className="member-status" title={m.user.profile.status_text || ''}>
+                      {m.user.profile.status_emoji} {m.user.profile.status_text}
+                    </span>
+                  )}
                 </div>
               </button>
             );
@@ -6496,6 +6571,9 @@ function AccountSecurityModal({
   const [deletePassword, setDeletePassword] = useState('');
   const [displayNameDraft, setDisplayNameDraft] = useState(me.display_name);
   const [bioDraft, setBioDraft] = useState(me.bio ?? '');
+  const [presenceDraft, setPresenceDraft] = useState(me.presence_status || 'online');
+  const [statusTextDraft, setStatusTextDraft] = useState(me.status_text ?? '');
+  const [statusEmojiDraft, setStatusEmojiDraft] = useState(me.status_emoji ?? '');
   const [profileBusy, setProfileBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -6834,7 +6912,13 @@ function AccountSecurityModal({
     }
     setProfileBusy(true);
     try {
-      await api.updateProfile({ display_name: name, bio: bioDraft });
+      await api.updateProfile({
+        display_name: name,
+        bio: bioDraft,
+        presence_status: presenceDraft,
+        status_text: statusTextDraft,
+        status_emoji: statusEmojiDraft,
+      });
       setDisplayNameDraft(name);
       await onRefreshUser();
       showToast(tr('Profile updated'));
@@ -6893,6 +6977,35 @@ function AccountSecurityModal({
               placeholder={tr('Tell people a little about yourself')}
             />
           </label>
+          <label>
+            {tr('Presence')}
+            <select value={presenceDraft} onChange={(e) => setPresenceDraft(e.target.value)}>
+              <option value="online">{tr('Online')}</option>
+              <option value="idle">{tr('Idle')}</option>
+              <option value="dnd">{tr('Do not disturb')}</option>
+              <option value="invisible">{tr('Invisible')}</option>
+            </select>
+          </label>
+          <div className="status-fields">
+            <label>
+              {tr('Status emoji')}
+              <input
+                value={statusEmojiDraft}
+                onChange={(e) => setStatusEmojiDraft(e.target.value)}
+                maxLength={8}
+                placeholder="🎧"
+              />
+            </label>
+            <label>
+              {tr('Custom status')}
+              <input
+                value={statusTextDraft}
+                onChange={(e) => setStatusTextDraft(e.target.value)}
+                maxLength={128}
+                placeholder={tr('What are you doing?')}
+              />
+            </label>
+          </div>
           <div className="inline-actions">
             <button type="button" className="primary small" disabled={profileBusy} onClick={saveProfile}>
               {profileBusy ? tr('Saving…') : tr('Save profile')}

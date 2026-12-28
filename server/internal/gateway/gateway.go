@@ -168,10 +168,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ready := marshalFrame("ready", map[string]any{
 		"session_id": sessionID,
 		"user": map[string]any{
-			"user_id":      u.UserID,
-			"handle":       u.Localpart + "@" + g.svc.ServerName(),
-			"display_name": u.DisplayName,
-			"avatar":       nil,
+			"user_id":         u.UserID,
+			"handle":          u.Localpart + "@" + g.svc.ServerName(),
+			"display_name":    u.DisplayName,
+			"avatar":          nil,
+			"presence_status": u.PresenceStatus,
+			"status_text":     u.StatusText,
+			"status_emoji":    u.StatusEmoji,
 		},
 		"communities": communities,
 	})
@@ -184,8 +187,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	g.mu.Lock()
+	wasOnline := false
+	for other := range g.conns {
+		if !other.closed && other.user != nil && other.user.UserID == u.UserID {
+			wasOnline = true
+			break
+		}
+	}
 	g.conns[c] = struct{}{}
 	g.mu.Unlock()
+	if !wasOnline {
+		go g.svc.BroadcastPresenceForUser(context.Background(), u.UserID)
+	}
 
 	writerDone := make(chan struct{})
 	go func() {
@@ -228,9 +241,21 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.closed = true
 			close(c.send)
 		}
+		stillOnline := false
+		if c.user != nil {
+			for other := range g.conns {
+				if !other.closed && other.user != nil && other.user.UserID == c.user.UserID {
+					stillOnline = true
+					break
+				}
+			}
+		}
 		g.mu.Unlock()
 		<-writerDone
 		c.ws.CloseNow()
+		if c.user != nil && !stillOnline {
+			go g.svc.BroadcastPresenceForUser(context.Background(), c.user.UserID)
+		}
 		for _, chID := range voiceChannels {
 			if stillInVoice[chID] {
 				continue
@@ -772,6 +797,38 @@ func (g *Gateway) PublishVoice(targetHandle string, frame []byte) {
 			g.enqueue(c, frame)
 		}
 	}
+}
+
+// PublishPresence implements core.Publisher: deliver a presence frame to local sessions of the given users.
+func (g *Gateway) PublishPresence(userIDs []string, frame []byte) {
+	if len(userIDs) == 0 {
+		return
+	}
+	want := make(map[string]bool, len(userIDs))
+	for _, id := range userIDs {
+		want[id] = true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for c := range g.conns {
+		if c.closed || c.user == nil || !want[c.user.UserID] {
+			continue
+		}
+		g.enqueue(c, frame)
+	}
+}
+
+// OnlineUsers implements core.Publisher: returns the set of locally connected user IDs.
+func (g *Gateway) OnlineUsers() map[string]bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string]bool{}
+	for c := range g.conns {
+		if !c.closed && c.user != nil {
+			out[c.user.UserID] = true
+		}
+	}
+	return out
 }
 
 // PublishReadState implements core.Publisher: notify a user's other sessions.

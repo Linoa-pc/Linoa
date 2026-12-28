@@ -1186,6 +1186,17 @@ const ja: Record<string, string> = {
   'Original': '初回',
   'Version {n}': 'バージョン {n}',
 
+  'Presence': 'プレゼンス',
+  'Online': 'オンライン',
+  'Idle': '退席中',
+  'Do not disturb': '取り込み中',
+  'Invisible': 'オフライン表示',
+  'Offline': 'オフライン',
+  'Presence: {status}': 'プレゼンス：{status}',
+  'Status emoji': 'ステータス絵文字',
+  'Custom status': 'カスタムステータス',
+  'What are you doing?': '今なにしてる？',
+
   // Language
   Language: '言語',
   English: 'English',

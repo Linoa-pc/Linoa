@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const userColumns = `user_id, localpart, display_name, bio, avatar_json, identity_key_json, dm_policy, email, email_verified, password_hash, created_at, is_admin, is_bot, deleted_at`
+const userColumns = `user_id, localpart, display_name, bio, avatar_json, identity_key_json, dm_policy, email, email_verified, password_hash, created_at, is_admin, is_bot, presence_status, status_text, status_emoji, deleted_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -17,7 +17,7 @@ func scanUser(r rowScanner) (*User, error) {
 	var u User
 	var avatar, identityKey, email, deletedAt sql.NullString
 	var verified, isAdmin, isBot int
-	if err := r.Scan(&u.UserID, &u.Localpart, &u.DisplayName, &u.Bio, &avatar, &identityKey, &u.DMPolicy, &email, &verified, &u.PasswordHash, &u.CreatedAt, &isAdmin, &isBot, &deletedAt); err != nil {
+	if err := r.Scan(&u.UserID, &u.Localpart, &u.DisplayName, &u.Bio, &avatar, &identityKey, &u.DMPolicy, &email, &verified, &u.PasswordHash, &u.CreatedAt, &isAdmin, &isBot, &u.PresenceStatus, &u.StatusText, &u.StatusEmoji, &deletedAt); err != nil {
 		return nil, err
 	}
 	u.AvatarJSON = nullStr(avatar)
@@ -32,10 +32,14 @@ func scanUser(r rowScanner) (*User, error) {
 
 // CreateUser inserts a new user. Duplicate localpart yields ErrConflict.
 func (s *Store) CreateUser(ctx context.Context, u *User) error {
+	presence := u.PresenceStatus
+	if presence == "" {
+		presence = "online"
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (user_id, localpart, display_name, bio, avatar_json, identity_key_json, dm_policy, email, email_verified, password_hash, created_at, is_admin, is_bot, deleted_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.UserID, u.Localpart, u.DisplayName, u.Bio, u.AvatarJSON, u.IdentityKeyJSON, u.DMPolicy, u.Email, boolInt(u.EmailVerified), u.PasswordHash, u.CreatedAt, boolInt(u.IsAdmin), boolInt(u.IsBot), nullablePtr(u.DeletedAt),
+		`INSERT INTO users (user_id, localpart, display_name, bio, avatar_json, identity_key_json, dm_policy, email, email_verified, password_hash, created_at, is_admin, is_bot, presence_status, status_text, status_emoji, deleted_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.UserID, u.Localpart, u.DisplayName, u.Bio, u.AvatarJSON, u.IdentityKeyJSON, u.DMPolicy, u.Email, boolInt(u.EmailVerified), u.PasswordHash, u.CreatedAt, boolInt(u.IsAdmin), boolInt(u.IsBot), presence, u.StatusText, u.StatusEmoji, nullablePtr(u.DeletedAt),
 	)
 	if isUniqueErr(err) {
 		return ErrConflict
@@ -75,6 +79,25 @@ func (s *Store) UpdateUserProfile(ctx context.Context, userID, displayName, bio,
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE users SET display_name = ?, bio = ?, dm_policy = ? WHERE user_id = ?`,
 		displayName, bio, dmPolicy, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateUserStatus updates the user's presence preference and custom status.
+func (s *Store) UpdateUserStatus(ctx context.Context, userID, presence, statusText, statusEmoji string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE users SET presence_status = ?, status_text = ?, status_emoji = ? WHERE user_id = ?`,
+		presence, statusText, statusEmoji, userID,
 	)
 	if err != nil {
 		return err

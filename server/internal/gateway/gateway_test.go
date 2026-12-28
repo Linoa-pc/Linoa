@@ -292,3 +292,86 @@ func TestGatewayOAuthTokenScopes(t *testing.T) {
 		t.Fatalf("unexpected ready user: %v", rd["user"])
 	}
 }
+
+func TestGatewayPresenceBroadcast(t *testing.T) {
+	env := setupGateway(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+
+	// Bob joins the same community so he shares presence with Alice.
+	bob := &store.User{
+		UserID: ulid.New("usr"), Localpart: "bob", DisplayName: "Bob",
+		DMPolicy: "open", PasswordHash: "x", CreatedAt: now.Format(timeLayout),
+	}
+	if err := env.st.CreateUser(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.svc.JoinCommunity(ctx, bob, env.community.CommunityID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	bobDev := &store.Device{DeviceID: ulid.New("dev"), UserID: bob.UserID, Name: "Test", CreatedAt: now.Format(timeLayout)}
+	if err := env.st.CreateDevice(ctx, bobDev); err != nil {
+		t.Fatal(err)
+	}
+	bobToken := "bob-presence-token"
+	bobSess := &store.Session{
+		SessionID: ulid.New("ses"), UserID: bob.UserID, DeviceID: bobDev.DeviceID, CreatedAt: now.Format(timeLayout),
+		AccessTokenHash: auth.HashToken(bobToken), AccessExpiresAt: now.Add(time.Hour).Format(timeLayout),
+		RefreshTokenHash: auth.HashToken("bob-presence-refresh"), RefreshExpiresAt: now.Add(24 * time.Hour).Format(timeLayout),
+	}
+	if err := env.st.CreateSession(ctx, bobSess); err != nil {
+		t.Fatal(err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(env.ts.URL, "http") + "/gateway/v1"
+	dial := func(token, deviceID string) *websocket.Conn {
+		ws, _, err := websocket.Dial(ctx, wsURL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := readFrame(t, ctx, ws); f["op"] != "hello" {
+			t.Fatalf("expected hello, got %v", f)
+		}
+		writeFrame(t, ctx, ws, "identify", map[string]any{"token": token, "device_id": deviceID})
+		if f := readFrame(t, ctx, ws); f["op"] != "ready" {
+			t.Fatalf("expected ready, got %v", f)
+		}
+		return ws
+	}
+
+	bobWS := dial(bobToken, bobDev.DeviceID)
+	defer bobWS.CloseNow()
+	// Set Alice's status before she connects.
+	if _, err := env.svc.SetUserStatus(ctx, env.user, "dnd", "Heads down", "🎧"); err != nil {
+		t.Fatal(err)
+	}
+	aliceWS := dial(env.token, env.deviceID)
+	defer aliceWS.CloseNow()
+
+	// Bob should receive Alice's presence frame with dnd + status.
+	deadline := time.Now().Add(2 * time.Second)
+	saw := false
+	for time.Now().Before(deadline) {
+		rctx, rcancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		_, data, err := bobWS.Read(rctx)
+		rcancel()
+		if err != nil {
+			break
+		}
+		var f map[string]any
+		if err := json.Unmarshal(data, &f); err != nil {
+			continue
+		}
+		if f["op"] == "presence" {
+			d := f["d"].(map[string]any)
+			if d["handle"] == "alice@server-a.example" && d["presence"] == "dnd" && d["status_text"] == "Heads down" {
+				saw = true
+				break
+			}
+		}
+	}
+	if !saw {
+		t.Fatalf("bob did not receive alice presence frame")
+	}
+}

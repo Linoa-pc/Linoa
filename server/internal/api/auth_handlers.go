@@ -48,6 +48,8 @@ func (s *Server) tokenUserJSON(u *store.User) map[string]any {
 		"bio":          u.Bio,
 		"created_at":   u.CreatedAt,
 		"is_bot":       u.IsBot,
+		"status_text":  u.StatusText,
+		"status_emoji": u.StatusEmoji,
 	}
 }
 
@@ -68,6 +70,7 @@ func (s *Server) selfUserJSON(u *store.User) map[string]any {
 	}
 	m["email_verified"] = u.EmailVerified
 	m["is_server_admin"] = u.IsAdmin
+	m["presence_status"] = u.PresenceStatus
 	return m
 }
 

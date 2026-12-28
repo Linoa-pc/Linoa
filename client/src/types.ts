@@ -20,6 +20,9 @@ export interface User {
   is_server_admin?: boolean;
   is_bot?: boolean;
   mfa_enabled?: boolean;
+  presence_status?: string;
+  status_text?: string;
+  status_emoji?: string;
 }
 
 export type LoginResponse = TokenResponse | { mfa_required: true; mfa_token: string };
@@ -132,7 +135,14 @@ export interface Member {
   user: {
     user_id: string;
     handle: string;
-    profile: { display_name: string; avatar: MediaRef | null; is_bot?: boolean };
+    profile: {
+      display_name: string;
+      avatar: MediaRef | null;
+      is_bot?: boolean;
+      presence?: string;
+      status_text?: string;
+      status_emoji?: string;
+    };
   };
   roles: string[];
   home_server: string;

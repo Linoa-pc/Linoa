@@ -281,6 +281,14 @@ Public profile (returned in `GET /users/{handle}`, embedded in members, etc.):
 - `avatar_attachment_id`: an attachment uploaded to the home server via §7 (`POST /attachments` + content PUT). The server validates `image/png`, `image/jpeg`, or `image/webp` and ≤ 2 MiB, then stores the MediaRef as the user's `avatar`.
 - `display_name` ≤ 64 chars; `bio` ≤ 500 chars.
 
+### 3.3 Presence and Custom Status
+
+Users have a presence preference (`online`, `idle`, `dnd`, `invisible`) and an optional custom status (`status_text` up to 128 characters, `status_emoji` up to 32 characters). Presence is computed per connection: a user is `offline` when they have no active gateway connection; `invisible` also appears as `offline` to others. `idle` and `dnd` are shown as-is while connected.
+
+- `PATCH /users/@me` accepts `presence_status`, `status_text`, and `status_emoji` alongside profile fields. The response is the updated self user object.
+- Member listings (`GET /communities/{id}/members`) include `profile.presence`, `profile.status_text`, and `profile.status_emoji` for local users. Public profiles (`GET /users/{handle}`) include `status_text` and `status_emoji`; custom status changes are propagated to hosted communities via `member.profile_updated` and to remote hosts best-effort.
+- The gateway pushes `{ "op": "presence", "d": { "user_id", "handle", "presence", "status_text", "status_emoji" } }` to users who share at least one community with the user whenever their effective presence or status changes (connect/disconnect/status update). Clients update member lists and profile views from these frames.
+
 ## 4. Communities
 
 ### 4.1 Creation and Listing

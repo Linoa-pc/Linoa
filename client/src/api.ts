@@ -486,7 +486,13 @@ export class Api {
     return this.request('GET', `/api/v1/users/${encodeURIComponent(handle)}`);
   }
 
-  updateProfile(input: { display_name?: string; bio?: string }): Promise<User> {
+  updateProfile(input: {
+    display_name?: string;
+    bio?: string;
+    presence_status?: string;
+    status_text?: string;
+    status_emoji?: string;
+  }): Promise<User> {
     return this.request('PATCH', '/api/v1/users/@me', input);
   }
 

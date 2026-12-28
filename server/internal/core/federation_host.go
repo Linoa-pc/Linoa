@@ -1457,8 +1457,8 @@ func (s *Service) applyReplicaStateTx(ctx context.Context, tx *sql.Tx, ev *event
 			avatarJSON = &v
 		}
 		_, err := tx.ExecContext(ctx,
-			`UPDATE members SET display_name = ?, avatar_json = ? WHERE community_id = ? AND user_handle = ?`,
-			p.Profile.DisplayName, nullableStr(avatarJSON), communityID, p.User,
+			`UPDATE members SET display_name = ?, avatar_json = ?, status_text = ?, status_emoji = ? WHERE community_id = ? AND user_handle = ?`,
+			p.Profile.DisplayName, nullableStr(avatarJSON), p.Profile.StatusText, p.Profile.StatusEmoji, communityID, p.User,
 		)
 		return err
 

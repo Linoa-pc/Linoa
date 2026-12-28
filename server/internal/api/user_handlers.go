@@ -25,6 +25,9 @@ func (s *Server) handlePatchMe(w http.ResponseWriter, r *http.Request, ai *authI
 		Bio                *string `json:"bio"`
 		DMPolicy           *string `json:"dm_policy"`
 		AvatarAttachmentID *string `json:"avatar_attachment_id"`
+		PresenceStatus     *string `json:"presence_status"`
+		StatusText         *string `json:"status_text"`
+		StatusEmoji        *string `json:"status_emoji"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
@@ -63,6 +66,28 @@ func (s *Server) handlePatchMe(w http.ResponseWriter, r *http.Request, ai *authI
 			return
 		}
 	}
+	if req.PresenceStatus != nil || req.StatusText != nil || req.StatusEmoji != nil {
+		presence := ai.user.PresenceStatus
+		if req.PresenceStatus != nil {
+			presence = *req.PresenceStatus
+		}
+		statusText := ai.user.StatusText
+		if req.StatusText != nil {
+			statusText = *req.StatusText
+		}
+		statusEmoji := ai.user.StatusEmoji
+		if req.StatusEmoji != nil {
+			statusEmoji = *req.StatusEmoji
+		}
+		if _, err := s.svc.SetUserStatus(r.Context(), ai.user, presence, statusText, statusEmoji); err != nil {
+			s.writeCoreError(w, err)
+			return
+		}
+		// Reload the user so the response reflects the new status.
+		if fresh, err := s.store.GetUserByID(r.Context(), ai.user.UserID); err == nil {
+			ai.user = fresh
+		}
+	}
 	if err := s.store.UpdateUserProfile(r.Context(), ai.user.UserID, displayName, bio, dmPolicy); err != nil {
 		s.log.Error("update profile failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to update profile")
@@ -76,8 +101,9 @@ func (s *Server) handlePatchMe(w http.ResponseWriter, r *http.Request, ai *authI
 	displayChanged := before.DisplayName != u.DisplayName
 	avatarChanged := (before.AvatarJSON == nil) != (u.AvatarJSON == nil) ||
 		(before.AvatarJSON != nil && u.AvatarJSON != nil && *before.AvatarJSON != *u.AvatarJSON)
-	if displayChanged || avatarChanged {
-		if err := s.svc.PropagateProfileUpdate(r.Context(), u, displayChanged, avatarChanged); err != nil {
+	statusChanged := before.StatusText != u.StatusText || before.StatusEmoji != u.StatusEmoji
+	if displayChanged || avatarChanged || statusChanged {
+		if err := s.svc.PropagateProfileUpdate(r.Context(), u, displayChanged, avatarChanged, statusChanged); err != nil {
 			s.log.Warn("profile update propagation failed", "err", err)
 		}
 	}

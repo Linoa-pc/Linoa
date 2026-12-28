@@ -48,6 +48,7 @@ Unknown operations and unknown fields in `d` MUST be ignored. Binary frames are 
 | C→S | `heartbeat` / S→C `heartbeat_ack` | Liveness |
 | C→S | `typing` / S→C `typing` | Ephemeral typing indicator (home-server local) |
 | S→C | `read_state` | Another session updated read state |
+| S→C | `presence` | A shared-community user's presence or custom status changed |
 | S→C | `error` | Non-fatal operation error |
 
 ## 4. Operations
@@ -210,6 +211,15 @@ Server broadcasts to other connected sessions **hosted on the same home server**
 - Typing is ephemeral: not persisted, not acknowledged, not replayed, and **not federated** in v0.2 (typing indicators are visible only to other sessions connected to the same home server as the sender; the home server relays them locally for its own members who can view the channel. Cross-server typing is reserved).
 - Servers SHOULD rate-limit typing frames (e.g., forward at most once per 3 seconds per user/channel) and MUST only relay for channels the actor can view and send to.
 - Clients send `typing` when the user starts/stops typing or periodically while actively typing (recommended every ~5 seconds); indicators expire after ~6 seconds.
+
+### 4.9.1 `presence` (S→C)
+
+```json
+{ "op": "presence", "d": { "user_id": "usr_...", "handle": "alice@server-a.example", "presence": "online", "status_text": "Focus mode", "status_emoji": "🎧" } }
+```
+
+- `presence` is one of `online`, `idle`, `dnd`, or `offline` (effective presence; `invisible` users appear `offline` to others).
+- Sent to sessions of users who share at least one community with the subject when the subject connects, disconnects, or updates their presence preference or custom status. Presence is local to the home server in v0.2 and is not federated.
 
 ### 4.10 `read_state` (S→C)
 

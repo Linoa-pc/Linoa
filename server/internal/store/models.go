@@ -14,6 +14,9 @@ type User struct {
 	CreatedAt       string
 	IsAdmin         bool
 	IsBot           bool
+	PresenceStatus  string
+	StatusText      string
+	StatusEmoji     string
 	DeletedAt       *string
 }
 
@@ -101,15 +104,18 @@ type Role struct {
 }
 
 type Member struct {
-	CommunityID   string
-	UserHandle    string
-	UserID        string
-	DisplayName   string
-	AvatarJSON    *string
-	Roles         []string
-	JoinedAt      string
-	TimedOutUntil *string
-	IsBot         bool
+	CommunityID    string
+	UserHandle     string
+	UserID         string
+	DisplayName    string
+	AvatarJSON     *string
+	Roles          []string
+	JoinedAt       string
+	TimedOutUntil  *string
+	IsBot          bool
+	PresenceStatus string
+	StatusText     string
+	StatusEmoji    string
 }
 
 type BotCommand struct {

@@ -784,4 +784,12 @@ var migrations = [][]string{
 		`CREATE INDEX idx_scheduled_messages_due ON scheduled_messages(scheduled_for)`,
 		`CREATE INDEX idx_scheduled_messages_user ON scheduled_messages(user_id, scheduled_for)`,
 	},
+	// Version 28: presence and custom status
+	{
+		`ALTER TABLE users ADD COLUMN presence_status TEXT NOT NULL DEFAULT 'online'`,
+		`ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN status_emoji TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE members ADD COLUMN status_text TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE members ADD COLUMN status_emoji TEXT NOT NULL DEFAULT ''`,
+	},
 }

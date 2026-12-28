@@ -2,6 +2,12 @@
 
 All notable changes to Linoa are documented here. Linoa uses semantic versioning for the reference server, web client, and native shell; the Linoa Protocol version is tracked separately in [`docs/spec/README.md`](docs/spec/README.md).
 
+## Unreleased
+
+### Added
+
+- **Presence and custom status** — users can choose `online`, `idle`, `dnd`, or `invisible` and set a custom status emoji/text; member lists, profile views, and the sidebar show presence dots and status; the gateway broadcasts `presence` frames to shared-community users on connect/disconnect/status change; status is included in profiles and `member.profile_updated` federation events.
+
 ## 0.3.0 — 2026-12-23
 
 ### Added

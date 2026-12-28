@@ -269,14 +269,14 @@ func (s *Store) LatestChannelMessageAt(ctx context.Context, channelID, actorHand
 
 // Members
 
-const memberColumns = `m.community_id, m.user_handle, m.user_id, m.display_name, m.avatar_json, m.roles_json, m.joined_at, m.timed_out_until, COALESCE(u.is_bot, 0)`
+const memberColumns = `m.community_id, m.user_handle, m.user_id, m.display_name, m.avatar_json, m.roles_json, m.joined_at, m.timed_out_until, COALESCE(u.is_bot, 0), COALESCE(u.presence_status, 'online'), m.status_text, m.status_emoji`
 
 func scanMember(r rowScanner) (*Member, error) {
 	var m Member
 	var userID, avatar, timedOut sql.NullString
 	var roles string
 	var isBot int
-	if err := r.Scan(&m.CommunityID, &m.UserHandle, &userID, &m.DisplayName, &avatar, &roles, &m.JoinedAt, &timedOut, &isBot); err != nil {
+	if err := r.Scan(&m.CommunityID, &m.UserHandle, &userID, &m.DisplayName, &avatar, &roles, &m.JoinedAt, &timedOut, &isBot, &m.PresenceStatus, &m.StatusText, &m.StatusEmoji); err != nil {
 		return nil, err
 	}
 	m.UserID = userID.String
